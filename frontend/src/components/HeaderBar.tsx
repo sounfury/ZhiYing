@@ -2,8 +2,9 @@
  * 顶栏：品牌、书名按钮（点开书架）、人物搜索、累计 token、分析拆分按钮（开始 / 重新分析 / 停止，
  * ▾ 菜单含截止章、只补读失败章、全部重读、导出 JSON）与主题切换。只发出意图，状态由上层持有。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { BookMeta, ChapterBrief, GraphData } from '../api'
+import { chapterVolumes } from '../chapterNames'
 import { formatTokens, formatWords, shortTitle, statusIsWarn, statusLabel } from '../labels'
 import { THEME_LABEL, useTheme } from '../theme'
 import { PersonSearch, type PersonHit } from './PersonSearch'
@@ -156,6 +157,9 @@ function AnalyzeButton({
 }: AnalyzeButtonProps) {
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
+  const volumes = useMemo(() => chapterVolumes(contentChapters), [contentChapters])
+  const chapterGroups = useMemo(() => groupChaptersByVolume(contentChapters, volumes.length > 0), [contentChapters, volumes.length])
+  const matchedVolume = toChapter === '' ? undefined : volumes.find((v) => v.to === toChapter)
 
   useEffect(() => {
     if (!open) return
@@ -214,6 +218,23 @@ function AnalyzeButton({
       </button>
       {open && (
         <div className="menu" role="menu">
+          {volumes.length > 0 && (
+            <label>
+              读到卷
+              <select
+                value={matchedVolume ? String(matchedVolume.to) : ''}
+                onChange={(e) => onToChapterChange(e.target.value === '' ? '' : Number(e.target.value))}
+                title="按卷选择分析截止到哪一卷末"
+              >
+                <option value="">{toChapter === '' ? '全部正文' : '按章指定'}</option>
+                {volumes.map((v) => (
+                  <option key={`${v.title}-${v.to}`} value={v.to}>
+                    {v.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             读到
             <select
@@ -222,11 +243,23 @@ function AnalyzeButton({
               title="分析读到哪一章；只列正文章节"
             >
               <option value="">全部正文</option>
-              {contentChapters.map((c) => (
-                <option key={c.chapter_id} value={c.chapter_id}>
-                  {c.title || `章节 ${c.chapter_id}`}
-                </option>
-              ))}
+              {chapterGroups.map((g, gi) =>
+                g.volume ? (
+                  <optgroup key={`${g.volume}-${gi}`} label={g.volume}>
+                    {g.chapters.map((c) => (
+                      <option key={c.chapter_id} value={c.chapter_id}>
+                        {c.title || `章节 ${c.chapter_id}`}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : (
+                  g.chapters.map((c) => (
+                    <option key={c.chapter_id} value={c.chapter_id}>
+                      {c.title || `章节 ${c.chapter_id}`}
+                    </option>
+                  ))
+                ),
+              )}
             </select>
           </label>
           <button
@@ -262,6 +295,22 @@ function AnalyzeButton({
 }
 
 const THEME_ICON = { system: '◐', light: '☀', dark: '☾' } as const
+
+/** 按连续卷名分组，供「读到」下拉以 optgroup 呈现；未识别到分卷时平铺。 */
+function groupChaptersByVolume(
+  chapters: ChapterBrief[],
+  grouped: boolean,
+): { volume: string | null; chapters: ChapterBrief[] }[] {
+  if (!grouped) return [{ volume: null, chapters }]
+  const groups: { volume: string | null; chapters: ChapterBrief[] }[] = []
+  for (const c of chapters) {
+    const vol = (c.volume ?? '').trim() || null
+    const last = groups[groups.length - 1]
+    if (last && last.volume === vol) last.chapters.push(c)
+    else groups.push({ volume: vol, chapters: [c] })
+  }
+  return groups
+}
 
 /** 主题切换：跟随系统 → 浅色 → 深色 循环 */
 function ThemeToggle() {

@@ -29,7 +29,9 @@ export function bookLink(base: string, book: Pick<BookMeta, 'book_id' | 'example
   url.hash = ''
   url.searchParams.set(book.example_slug ? 'example' : 'book', book.example_slug || book.book_id)
   if (chapterFocus.mode !== 'all') {
-    for (const [k, v] of Object.entries(chapterFocusParams({ ...chapterFocus, mode: chapterFocus.mode }))) url.searchParams.set(k, v)
+    for (const [k, v] of Object.entries(chapterFocusParams({ ...chapterFocus, mode: chapterFocus.mode === 'single' ? 'single' : 'range' }))) {
+      url.searchParams.set(k, v)
+    }
   }
   if (person) url.searchParams.set('focus', person)
   return url.toString()

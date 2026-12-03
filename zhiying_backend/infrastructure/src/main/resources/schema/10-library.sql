@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS chapters (
     source_href       TEXT NOT NULL,
     included          INTEGER NOT NULL,      -- 1 参与分析，0 不参与
     exclusion_reason  TEXT,                  -- 不参与时的原因（ExclusionReason 名称）
+    volume            TEXT,                  -- 所属卷名（由 EPUB 空卷扉页识别，可为空）
     UNIQUE (book_id, ord)
 );
 

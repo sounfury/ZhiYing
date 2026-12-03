@@ -2,7 +2,7 @@
 package com.zhiying.domain.library
 
 /** EPUB 切章、清洗或章节选择规则变化时递增。 */
-const val IMPORT_VERSION = 1
+const val IMPORT_VERSION = 3
 
 /** 一本已导入的书；只描述书本身，不携带分析任务的运行状态。 */
 data class Book(

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getGraph, type GraphData } from '../api'
-import type { GraphFilters } from '../types'
+import { toChapterFocusParam, type GraphFilters } from '../types'
 
 /**
  * 图谱数据加载。
@@ -33,7 +33,7 @@ export function useGraphData(
 
       try {
         const data = await getGraph(bookId, {
-          focus: focusMode === 'all' ? undefined : { mode: focusMode, from: focusFrom, to: focusTo },
+          focus: toChapterFocusParam({ mode: focusMode, from: focusFrom, to: focusTo }),
           min_appearance: filters.minAppearance,
           category_filter: filters.categoryFilter.length ? filters.categoryFilter.join(',') : undefined,
           predicate_filter: filters.typeFilter.length

@@ -22,6 +22,7 @@ class InstantReuseMigration(
             }
             addColumn("books", "import_version", "INTEGER NOT NULL DEFAULT 1")
             addColumn("books", "split_rule", "TEXT")
+            addColumn("chapters", "volume", "TEXT")
             migrateModelSettings()
             addColumn("analysis_revision", "method_version", "TEXT")
             addColumn("analysis_revision", "full_book", "INTEGER NOT NULL DEFAULT 0")

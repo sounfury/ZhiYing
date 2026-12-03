@@ -1,5 +1,5 @@
 /** UI 专用共享类型；API 类型继续放 api.ts */
-import type { AnalysisTaskSnapshot } from './api'
+import type { AnalysisTaskSnapshot, ChapterFocusParam } from './api'
 
 export type LogLine = {
   id: number
@@ -27,8 +27,14 @@ export type AnalysisUi = {
   demo?: boolean
 }
 
-/** 章节聚焦状态：all = 全书；single = 第 to 章（from = to）；range = 第 from～to 章（均为章节 id） */
-export type ChapterFocusState = { mode: 'all' | 'single' | 'range'; from: number; to: number }
+/** 章节聚焦状态：all = 全书；volume = 按卷（起止为卷内首尾章 id）；single = 第 to 章（from = to）；range = 第 from～to 章 */
+export type ChapterFocusState = { mode: 'all' | 'volume' | 'single' | 'range'; from: number; to: number }
+
+/** UI 聚焦状态转为后端查询参数（按卷即该卷起止章的区间） */
+export function toChapterFocusParam(focus: ChapterFocusState): ChapterFocusParam | undefined {
+  if (focus.mode === 'all') return undefined
+  return { mode: focus.mode === 'single' ? 'single' : 'range', from: focus.from, to: focus.to }
+}
 
 export const ALL_BOOK_FOCUS: ChapterFocusState = { mode: 'all', from: 0, to: 0 }
 

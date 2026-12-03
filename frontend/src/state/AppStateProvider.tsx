@@ -23,8 +23,8 @@ import { useGraphData } from '../hooks/useGraphData'
 import { useAnalysis } from '../hooks/useAnalysis'
 import { useChapterLedgers, useLedger } from '../hooks/useLedger'
 import { useRelationTypes } from '../hooks/useRelationTypes'
-import { ALL_BOOK_FOCUS, type ChapterFocusState, type GraphFilters, type SideTab } from '../types'
-import { chapterShortName } from '../chapterNames'
+import { ALL_BOOK_FOCUS, toChapterFocusParam, type ChapterFocusState, type GraphFilters, type SideTab } from '../types'
+import { chapterShortName, chapterVolumes, findVolume } from '../chapterNames'
 import { shortTitle } from '../labels'
 import { AppStateContext, type AppStateValue } from './appStateContext'
 import { useAuth } from '../useAuth'
@@ -120,7 +120,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       }
       const from = ids.find((id) => id >= next.from) ?? ids[0]
       const to = next.to ? (ids.findLast((id) => id <= next.to) ?? from) : ids[ids.length - 1]
-      setChapterFocusRaw({ mode: 'range', from, to: Math.max(from, to) })
+      setChapterFocusRaw({ mode: next.mode === 'volume' ? 'volume' : 'range', from, to: Math.max(from, to) })
     },
     [contentChapters],
   )
@@ -143,6 +143,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     if (!f) return '全书'
     // from / to 是章节 id，不是正文序号；显示用正文里的序号与短名
     if (f.mode === 'single') return chapterShortName(contentChapters, f.to)
+    const vol = findVolume(chapterVolumes(contentChapters), f.from, f.to)
+    if (vol) return vol.title
     const i = contentChapters.findIndex((c) => c.chapter_id >= f.from)
     const j = contentChapters.findLastIndex((c) => c.chapter_id <= f.to)
     if (i < 0 || j < 0) return `「${chapterLabel(f.from)}」至「${chapterLabel(f.to)}」`
@@ -425,7 +427,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setExporting(true)
     setError('')
     try {
-      const filename = await downloadExport(bookId, chapterFocus.mode === 'all' ? null : { ...chapterFocus, mode: chapterFocus.mode })
+      const filename = await downloadExport(bookId, toChapterFocusParam(chapterFocus) ?? null)
       setMsg(`已导出 ${filename}（范围：${scopeLabel}）`)
       pushLog('ok', `导出 ${filename}（范围：${scopeLabel}）`)
     } catch (e) {

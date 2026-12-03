@@ -221,6 +221,7 @@ data class ChapterResponse(
     @JsonProperty("exclusion_reason") val exclusionReason: String?,
     @JsonProperty("exclusion_label") val exclusionLabel: String?,
     @JsonProperty("source_href") val sourceHref: String,
+    val volume: String? = null,
 ) {
     companion object {
         /** 由章节概要构造。 */
@@ -236,6 +237,7 @@ data class ChapterResponse(
                 reason?.name,
                 reason?.label,
                 c.sourceHref,
+                c.volume,
             )
         }
     }

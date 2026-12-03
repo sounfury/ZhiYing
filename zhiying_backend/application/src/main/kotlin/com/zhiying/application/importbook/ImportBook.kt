@@ -36,6 +36,7 @@ data class ParsedChapter(
     val wordCount: Int,
     val sourceHref: String,
     val inclusion: ChapterInclusion,
+    val volume: String? = null,
 )
 
 data class ParsedBook(
@@ -74,8 +75,18 @@ interface TxtParser {
 
 fun isTxt(fileName: String) = fileName.endsWith(".txt", ignoreCase = true)
 
+fun isMobi(fileName: String) = fileName.endsWith(".mobi", ignoreCase = true) || fileName.endsWith(".azw3", ignoreCase = true)
+
 interface EpubParser {
     fun parse(content: ByteArray): ParsedBook
+}
+
+/** MOBI / AZW3 转 EPUB；带 DRM、损坏或转换器不可用时抛 UNREADABLE_BOOK。 */
+interface MobiConverter {
+    fun toEpub(
+        fileName: String,
+        content: ByteArray,
+    ): ByteArray
 }
 
 data class ImportResult(
@@ -89,13 +100,19 @@ data class ImportResult(
 class BookImporter(
     private val parser: EpubParser,
     private val txtParser: TxtParser,
+    private val mobiConverter: MobiConverter,
 ) {
     /** 按扩展名选解析器；[rule] 只对 TXT 生效。 */
     fun parse(
         fileName: String,
         content: ByteArray,
         rule: String? = null,
-    ): ParsedBook = if (isTxt(fileName)) txtParser.parse(content, rule) else parser.parse(content)
+    ): ParsedBook =
+        when {
+            isTxt(fileName) -> txtParser.parse(content, rule)
+            isMobi(fileName) -> parser.parse(mobiConverter.toEpub(fileName, content))
+            else -> parser.parse(content)
+        }
 
     fun preview(
         content: ByteArray,
@@ -120,6 +137,7 @@ class BookImporter(
                         c.wordCount,
                         c.sourceHref,
                         c.inclusion,
+                        c.volume,
                     )
                 ChapterRecord(outline, c.text)
             }
@@ -152,8 +170,8 @@ class ImportBook(
         user: Account,
     ): ImportResult =
         runner.withRegistrationLock {
-            if (!fileName.endsWith(".epub", ignoreCase = true) && !isTxt(fileName)) {
-                throw AppException(ErrorCode.INVALID_ARGUMENT, "只接受 .epub 或 .txt 文件")
+            if (!fileName.endsWith(".epub", ignoreCase = true) && !isTxt(fileName) && !isMobi(fileName)) {
+                throw AppException(ErrorCode.INVALID_ARGUMENT, "只接受 .epub、.txt、.mobi 或 .azw3 文件")
             }
             val usage = quota.snapshot(user)
             // 重复上传不新增条目，仍受单文件大小限制。

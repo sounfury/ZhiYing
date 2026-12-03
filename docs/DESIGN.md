@@ -323,7 +323,7 @@ Agent 只是基础设施里的一种执行方式（多轮工具循环），领�
 
 产品规则见 [PRD §5.14](./PRD.md#514-秒传)。多个书架条目指向同一本书，写操作先分叉；命中不复制正文与整份结果。
 
-**版本判定：** `books.import_version` 保存导入规则版本，常量 `IMPORT_VERSION = 1`；EPUB 切章、清洗或章节选择规则改变时递增，已有书迁移为 1。`analysis_revision.method_version` 由章阅读、身份歧义、类型归一、补查、软兜底、全书简介及团体归纳按生效模型配置快照（§5.7）的实际模型名、思考开关与提示版本拼接后取 SHA-256，自动生成。模型只记模型名、不记服务商；提示版本对未改过的内置提示词取代码常量 `VERSION`，对后台改过的取「`custom:` + 内容 SHA-256」，保证未改提示词时已有结果继续有效。`full_book` 仅在 FULL 任务未限定 `toChapter`、成功发布且 `analyzedChapters` 覆盖全部参与分析章节时为真。`AnalysisRevision.reusableFor(currentMethod)` 以完整标记与方法版本作纯判断；旧结果仍可读取，缺少标记时不能秒传。
+**版本判定：** `books.import_version` 保存导入规则版本，常量 `IMPORT_VERSION`（当前 `3`）；EPUB 切章、清洗、卷扉页识别或章节选择规则改变时递增，已有书迁移为 1。`analysis_revision.method_version` 由章阅读、身份歧义、类型归一、补查、软兜底、全书简介及团体归纳按生效模型配置快照（§5.7）的实际模型名、思考开关与提示版本拼接后取 SHA-256，自动生成。模型只记模型名、不记服务商；提示版本对未改过的内置提示词取代码常量 `VERSION`，对后台改过的取「`custom:` + 内容 SHA-256」，保证未改提示词时已有结果继续有效。`full_book` 仅在 FULL 任务未限定 `toChapter`、成功发布且 `analyzedChapters` 覆盖全部参与分析章节时为真。`AnalysisRevision.reusableFor(currentMethod)` 以完整标记与方法版本作纯判断；旧结果仍可读取，缺少标记时不能秒传。
 
 **书架条目：** `shelf_items` 取代 `book_owners`。
 

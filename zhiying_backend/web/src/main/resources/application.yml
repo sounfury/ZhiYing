@@ -49,6 +49,9 @@ zhiying:
     # TXT 自动选分章方案：章数 ≥ 2 且平均章长落在该范围内的第一个方案胜出
     txt-auto-min-chars: 500
     txt-auto-max-chars: 50000
+    # MOBI / AZW3 转换命令（Calibre ebook-convert）及单次转换超时
+    ebook-convert-bin: ${ZHIYING_EBOOK_CONVERT_BIN:ebook-convert}
+    ebook-convert-timeout: 120s
   model-call:
     # 模型调用执行政策（所有调用点共用）；SDK 内部重试已关闭，重试只在这里发生
     timeout: 120s

@@ -296,6 +296,7 @@ export type ChapterBrief = {
   order: number
   word_count: number
   include_in_analysis: boolean
+  volume?: string | null
 }
 
 /** Chapters with real book content intended for analysis (导读/年表等会标 false). */

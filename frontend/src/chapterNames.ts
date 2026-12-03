@@ -36,6 +36,55 @@ export function chapterShortName(chapters: ChapterBrief[], chapterId: number): s
   return chapterShortNames(chapters)[i]
 }
 
+/** 识别到的分卷信息（至少两个连续命名卷时才启用按卷维度） */
+export type ChapterVolume = {
+  title: string
+  from: number
+  to: number
+  startIndex: number
+  endIndex: number
+  chapterCount: number
+  wordCount: number
+}
+
+/** 按连续相同 volume 聚合正文章节；少于 2 卷时返回空数组（不展示按卷维度） */
+export function chapterVolumes(chapters: ChapterBrief[]): ChapterVolume[] {
+  const volumes: ChapterVolume[] = []
+  for (let i = 0; i < chapters.length; i++) {
+    const c = chapters[i]
+    const title = (c.volume ?? '').trim()
+    if (!title) continue
+    const last = volumes[volumes.length - 1]
+    if (last && last.title === title && last.endIndex === i - 1) {
+      last.to = c.chapter_id
+      last.endIndex = i
+      last.chapterCount += 1
+      last.wordCount += c.word_count || 0
+    } else {
+      volumes.push({
+        title,
+        from: c.chapter_id,
+        to: c.chapter_id,
+        startIndex: i,
+        endIndex: i,
+        chapterCount: 1,
+        wordCount: c.word_count || 0,
+      })
+    }
+  }
+  return volumes.length >= 2 ? volumes : []
+}
+
+/** 精确匹配起止章对应的卷 */
+export function findVolume(volumes: ChapterVolume[], from: number, to: number): ChapterVolume | undefined {
+  return volumes.find((v) => v.from === from && v.to === to)
+}
+
+/** 查找包含指定章的卷 */
+export function volumeContaining(volumes: ChapterVolume[], chapterId: number): ChapterVolume | undefined {
+  return volumes.find((v) => v.from <= chapterId && chapterId <= v.to)
+}
+
 /** 字数：不足一万写「8,520 字」，否则「2.7 万字」 */
 export function formatWords(n: number): string {
   if (!n) return '0 字'

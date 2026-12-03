@@ -412,6 +412,18 @@
   white-space: nowrap;
 }
 
+.volume-picker select {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+}
+
 /* 区间双滑块：两个原生 range 叠放，只有滑块圆点接收指针 */
 .range-slider {
   position: relative;
@@ -522,6 +534,10 @@
 .fx-chapter .cap b {
   font-family: var(--serif);
   color: var(--ink);
+}
+
+.fx-chapter .cap .vol {
+  color: var(--muted);
 }
 
 .fx-chapter .cap .ttl {

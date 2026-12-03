@@ -1,13 +1,14 @@
 /**
- * 章节聚焦条（图左上悬浮卡，PRD §5.7.1）：全书 / 单章 / 区间三态切换 + 章节选择 + 一行范围说明。
+ * 章节聚焦条（图左上悬浮卡，PRD §5.7.1）：全书 /（按卷）/ 单章 / 区间切换 + 章节选择 + 一行范围说明。
+ * 识别到至少 2 个卷时自动出现「按卷」维度，支持下拉选卷与 ← → 翻卷。
  * 单章：章节少时是带刻度的滑轨，多（> 12）时是单滑块；区间：双滑块两端都可拖，另可直接输入起止章号。
  * 拖动只改本地草稿并在说明行实时显示章名，松手才提交，上千章也不会每格请求一次图。
- * ← → 翻章（区间时整体平移窗口；焦点在输入框 / 滑块里时不抢键）。只持有纯 UI 行为，范围值由上层管理。
+ * ← → 翻章 / 翻卷（区间时整体平移窗口；焦点在输入框 / 滑块里时不抢键）。只持有纯 UI 行为，范围值由上层管理。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChapterBrief } from '../api'
 import type { ChapterFocusState } from '../types'
-import { chapterShortNames, formatWords } from '../chapterNames'
+import { chapterShortNames, chapterVolumes, formatWords, volumeContaining } from '../chapterNames'
 
 interface Props {
   chapters: ChapterBrief[]
@@ -18,8 +19,15 @@ interface Props {
   peopleCount?: number
 }
 
-const MODES: { mode: ChapterFocusState['mode']; label: string }[] = [
+const BASE_MODES: { mode: ChapterFocusState['mode']; label: string }[] = [
   { mode: 'all', label: '全书' },
+  { mode: 'single', label: '单章' },
+  { mode: 'range', label: '区间' },
+]
+
+const VOLUME_MODES: { mode: ChapterFocusState['mode']; label: string }[] = [
+  { mode: 'all', label: '全书' },
+  { mode: 'volume', label: '按卷' },
   { mode: 'single', label: '单章' },
   { mode: 'range', label: '区间' },
 ]
@@ -70,6 +78,11 @@ function ChapterInput({ label, value, max, disabled, onCommit }: {
 
 export function ChapterFocusBar({ chapters, focus, onChange, disabled, peopleCount }: Props) {
   const names = chapterShortNames(chapters)
+  const volumes = useMemo(() => chapterVolumes(chapters), [chapters])
+  const hasVolumes = volumes.length > 0
+  const volMode = focus.mode === 'volume' && hasVolumes
+  const volIdx = volMode ? Math.max(volumes.findIndex((v) => v.from === focus.from && v.to === focus.to), 0) : -1
+  const curVol = volIdx >= 0 ? volumes[volIdx] : undefined
   const off = focus.mode === 'all'
   const n = chapters.length
   const indexOf = (id: number) => chapters.findIndex((c) => c.chapter_id === id)
@@ -94,6 +107,12 @@ export function ChapterFocusBar({ chapters, focus, onChange, disabled, peopleCou
     onChange({ mode, from: from.chapter_id, to: to.chapter_id })
   }
   const goTo = (i: number) => submit('single', i, i)
+  const goToVolume = (i: number) => {
+    const v = volumes[i]
+    if (!v || disabled) return
+    setError('')
+    onChange({ mode: 'volume', from: v.from, to: v.to })
+  }
   const endDrag = () => {
     const d = draftRef.current
     if (!d) return
@@ -111,13 +130,20 @@ export function ChapterFocusBar({ chapters, focus, onChange, disabled, peopleCou
     submit('range', a, b)
   }
 
-  // ← → 翻章：单章逐章翻，区间整体平移；输入框、下拉、滑块自己处理方向键
+  // ← → 翻章 / 翻卷：单章逐章翻，按卷逐卷翻，区间整体平移；输入框、下拉、滑块自己处理方向键
   useEffect(() => {
     if (off || disabled) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || isTypingTarget(e.target)) return
       const d = e.key === 'ArrowRight' ? 1 : -1
+      if (volMode) {
+        const nextIdx = volIdx + d
+        if (nextIdx < 0 || nextIdx >= volumes.length) return
+        e.preventDefault()
+        onChange({ mode: 'volume', from: volumes[nextIdx].from, to: volumes[nextIdx].to })
+        return
+      }
       const a = cLo + d
       const b = cHi + d
       if (a < 0 || b >= n) return
@@ -130,27 +156,41 @@ export function ChapterFocusBar({ chapters, focus, onChange, disabled, peopleCou
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [off, disabled, chapters, cLo, cHi, n, focus.mode, onChange])
+  }, [off, disabled, chapters, cLo, cHi, n, focus.mode, volMode, volIdx, volumes, onChange])
 
   const switchMode = (mode: ChapterFocusState['mode']) => {
     setError('')
-    if (mode === 'all') onChange({ mode, from: 0, to: 0 })
-    // 单章切区间时取「前 N 章」，全书切区间时 to = 0 由上层补成整本
-    else if (mode === 'range') onChange({ mode, from: chapters[0]?.chapter_id ?? 0, to: off ? 0 : focus.to })
-    else onChange({ mode, from: focus.to, to: focus.to })
+    if (mode === 'all') {
+      onChange({ mode, from: 0, to: 0 })
+    } else if (mode === 'volume') {
+      const target = volumeContaining(volumes, focus.to) ?? volumeContaining(volumes, focus.from) ?? volumes[0]
+      if (target) onChange({ mode: 'volume', from: target.from, to: target.to })
+    } else if (mode === 'range') {
+      // 按卷切区间沿用本卷起止；单章切区间取「前 N 章」；全书切区间由上层补成整本
+      onChange(
+        volMode
+          ? { mode, from: focus.from, to: focus.to }
+          : { mode, from: chapters[0]?.chapter_id ?? 0, to: off ? 0 : focus.to },
+      )
+    } else {
+      const ch = volMode ? focus.from : focus.to
+      onChange({ mode, from: ch, to: ch })
+    }
   }
 
   const title = (i: number) => chapters[i]?.title || names[i]
-  const tip = (i: number) => `${title(i)} · ${formatWords(chapters[i].word_count)}`
+  const tip = (i: number) =>
+    `${chapters[i]?.volume ? `${chapters[i].volume} · ` : ''}${title(i)} · ${formatWords(chapters[i].word_count)}`
   const pct = (i: number) => (n <= 1 ? 50 : (i / (n - 1)) * 100)
   const dragEnd = { onPointerUp: endDrag, onKeyUp: endDrag, onBlur: endDrag }
   const range = focus.mode === 'range'
+  const modes = hasVolumes ? VOLUME_MODES : BASE_MODES
 
   return (
     <div className="chapter-focus" role="group" aria-label="章节聚焦">
       <div className="fx-row">
         <div className="seg" role="radiogroup" aria-label="范围">
-          {MODES.map((m) => (
+          {modes.map((m) => (
             <button
               key={m.mode}
               type="button"
@@ -165,11 +205,41 @@ export function ChapterFocusBar({ chapters, focus, onChange, disabled, peopleCou
           ))}
         </div>
         <span className="lbl">
-          <kbd>←</kbd> <kbd>→</kbd> {range ? '平移' : '翻章'}
+          <kbd>←</kbd> <kbd>→</kbd> {volMode ? '翻卷' : range ? '平移' : '翻章'}
         </span>
       </div>
 
-      {!range && n > 0 && n <= MAX_TICKS && (
+      {volMode && curVol && (
+        <div className="chapter-slider volume-picker">
+          <button type="button" className="step" disabled={disabled || volIdx <= 0} onClick={() => goToVolume(volIdx - 1)} aria-label="上一卷">
+            ‹
+          </button>
+          <select
+            aria-label="选择卷"
+            value={String(volIdx)}
+            disabled={disabled}
+            onChange={(e) => goToVolume(Number(e.target.value))}
+          >
+            {volumes.map((v, i) => (
+              <option key={`${v.title}-${v.from}`} value={i}>
+                {v.title}（{v.chapterCount} 章）
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="step"
+            disabled={disabled || volIdx >= volumes.length - 1}
+            onClick={() => goToVolume(volIdx + 1)}
+            aria-label="下一卷"
+          >
+            ›
+          </button>
+          <span className="pos">{volIdx + 1} / {volumes.length}</span>
+        </div>
+      )}
+
+      {!volMode && !range && n > 0 && n <= MAX_TICKS && (
         <div className={`track${off ? ' disabled' : ''}`}>
           <div className="rail" />
           {chapters.map((c, i) => (
@@ -189,7 +259,7 @@ export function ChapterFocusBar({ chapters, focus, onChange, disabled, peopleCou
         </div>
       )}
 
-      {!range && n > MAX_TICKS && (
+      {!volMode && !range && n > MAX_TICKS && (
         <div className={`chapter-slider${off ? ' disabled' : ''}`}>
           <button type="button" className="step" disabled={disabled || off || idx <= 0} onClick={() => goTo(idx - 1)} aria-label="上一章">
             ‹
@@ -255,10 +325,22 @@ export function ChapterFocusBar({ chapters, focus, onChange, disabled, peopleCou
       )}
 
       <div className="cap">
-        {off || idx < 0 ? (
-          <span>显示全书汇总。切到「单章」看某一章里有谁，「区间」只看某几章</span>
+        {off || (!volMode && idx < 0) ? (
+          <span>
+            {hasVolumes
+              ? '显示全书汇总。切到「按卷」「单章」或「区间」聚焦局部范围'
+              : '显示全书汇总。切到「单章」看某一章里有谁，「区间」只看某几章'}
+          </span>
+        ) : volMode && curVol ? (
+          <>
+            <b title={curVol.title}>{curVol.title}</b>
+            <span>
+              · {curVol.chapterCount} 章 · {formatWords(curVol.wordCount)} · 第 {curVol.startIndex + 1}–{curVol.endIndex + 1} 章，只用本卷的信息出图
+            </span>
+          </>
         ) : !range ? (
           <>
+            {chapters[hi]?.volume && <span className="vol">{chapters[hi].volume}</span>}
             <b title={title(hi)}>{names[hi]}</b>
             {title(hi) !== names[hi] && <span className="ttl">{title(hi)}</span>}
             <span>

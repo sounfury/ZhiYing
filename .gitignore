@@ -22,8 +22,10 @@ workspace/*
 !workspace/demo-siddhartha/
 !workspace/demo-siddhartha/**
 
-# ── Sample / local EPUB binaries (do not commit) ──
+# ── Sample / local ebook binaries (do not commit) ──
 *.epub
+*.mobi
+*.azw3
 
 # ── Node / frontend ──
 node_modules/

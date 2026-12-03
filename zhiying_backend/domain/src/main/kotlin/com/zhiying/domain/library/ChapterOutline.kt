@@ -5,7 +5,7 @@ package com.zhiying.domain.library
  * 章节概要（不含正文），用于列表与分析范围决策。
  *
  * 入参：[order] 从 1 开始的阅读序号；[wordCount] 字数（中文按字、英文按词）；[sourceHref] 章节来自 EPUB 中的哪个文件；
- * [inclusion] 是否参与分析及原因。
+ * [inclusion] 是否参与分析及原因；[volume] 所属卷名（由 EPUB 空卷扉页识别，无卷结构时为空）。
  */
 data class ChapterOutline(
     val id: ChapterId,
@@ -15,6 +15,7 @@ data class ChapterOutline(
     val wordCount: Int,
     val sourceHref: String,
     val inclusion: ChapterInclusion,
+    val volume: String? = null,
 ) {
     init {
         require(order >= 1) { "章节序号从 1 开始" }
