@@ -48,7 +48,10 @@ class ProviderChatModels(
     }
 
     /** 取服务商的对话模型；带 [version] 时优先返回冻结的连接实例，后台改配置后按新连接重建。 */
-    fun of(providerId: String, version: String? = null): ProviderModel {
+    fun of(
+        providerId: String,
+        version: String? = null,
+    ): ProviderModel {
         if (version != null) {
             pinned[cacheKey(providerId, version)]?.let { return it }
         }
@@ -56,7 +59,10 @@ class ProviderChatModels(
         return getOrBuild(providerId, connection)
     }
 
-    private fun getOrBuild(providerId: String, connection: com.zhiying.infrastructure.persistence.ProviderConnection): ProviderModel =
+    private fun getOrBuild(
+        providerId: String,
+        connection: com.zhiying.infrastructure.persistence.ProviderConnection,
+    ): ProviderModel =
         pinned.computeIfAbsent(cacheKey(providerId, connection.version)) {
             val options =
                 OpenAiChatOptions
@@ -74,7 +80,10 @@ class ProviderChatModels(
             )
         }
 
-    private fun cacheKey(providerId: String, version: String): String = "$providerId@$version"
+    private fun cacheKey(
+        providerId: String,
+        version: String,
+    ): String = "$providerId@$version"
 
     /** 请求 OpenAI 兼容的 `GET {baseUrl}/models`，返回模型 ID。 */
     override fun models(providerId: String): List<String> {

@@ -145,8 +145,7 @@ class SpringAiModelProbe(
             .trim()
 
     /** 截断过长的模型原文，避免诊断详情膨胀。 */
-    private fun preview(text: String): String =
-        if (text.length > MAX_DETAIL_CHARS) text.take(MAX_DETAIL_CHARS) + "…" else text
+    private fun preview(text: String): String = if (text.length > MAX_DETAIL_CHARS) text.take(MAX_DETAIL_CHARS) + "…" else text
 
     /** 满足预期时记为通过并附思考协议、用量与是否返回思考内容，否则记为回复不符合预期。 */
     private fun expect(

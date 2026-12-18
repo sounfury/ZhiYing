@@ -113,8 +113,7 @@ class SqliteModelProviderStore(
             rs.getString("key_hint"),
         )
 
-    private fun parseThinkingStyle(raw: String?): ThinkingStyle =
-        ThinkingStyle.entries.firstOrNull { it.name == raw } ?: ThinkingStyle.AUTO
+    private fun parseThinkingStyle(raw: String?): ThinkingStyle = ThinkingStyle.entries.firstOrNull { it.name == raw } ?: ThinkingStyle.AUTO
 
     /** 旧库建表带 `CHECK (thinking_style IN ('DEEPSEEK', 'ENABLE_THINKING', 'NONE'))`，启动时无损重建表放宽约束。 */
     private fun migrateLegacyThinkingStyleCheck(transactions: TransactionTemplate) {

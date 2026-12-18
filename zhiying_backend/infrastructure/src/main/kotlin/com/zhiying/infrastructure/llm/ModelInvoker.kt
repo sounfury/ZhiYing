@@ -174,7 +174,10 @@ class ModelInvoker(
     }
 
     /** 指数退避等待；被中断或取消返回 false。 */
-    private fun sleepBackoff(retries: Int, control: ModelCallControl): Boolean {
+    private fun sleepBackoff(
+        retries: Int,
+        control: ModelCallControl,
+    ): Boolean {
         val base = policy.retryBaseDelay.toMillis()
         var remaining = minOf(base shl (retries - 1).coerceAtMost(MAX_SHIFT), policy.retryMaxDelay.toMillis())
         while (remaining > 0) {
