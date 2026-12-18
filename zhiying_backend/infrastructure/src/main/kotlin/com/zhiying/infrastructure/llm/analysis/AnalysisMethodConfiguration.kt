@@ -17,7 +17,7 @@ class AnalysisMethodConfiguration {
             val groups = "${models.affiliation.model}:${models.affiliation.thinking}"
             val calls =
                 listOf(
-                    "algo:v2.1",
+                    "algo:v2.2",
                     "reading:$reading:${prompts.version("reading")}:overlap=${properties.reading.overlapChars}",
                     "entity:$post:${prompts.version("entity")}:batch=${properties.analysis.entityBatchMaxEntities}",
                     "reconcile:$post:${prompts.version("reconcile")}",

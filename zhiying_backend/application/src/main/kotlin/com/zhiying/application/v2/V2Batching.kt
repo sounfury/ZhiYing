@@ -13,6 +13,7 @@ import com.zhiying.domain.relations.RelationTypeLibrary
 import com.zhiying.domain.revision.AnalysisRevision
 import com.zhiying.domain.v2.EntityBlocking
 import com.zhiying.domain.v2.EntityCluster
+import com.zhiying.domain.v2.EntityPreFolder
 import com.zhiying.domain.v2.LocalEntity
 import com.zhiying.domain.v2.LocalName
 import com.zhiying.domain.v2.LocalNameKind
@@ -20,6 +21,7 @@ import com.zhiying.domain.v2.LocalVerdict
 import com.zhiying.domain.v2.PersonCommunity
 import com.zhiying.domain.v2.ResolvedGroup
 import com.zhiying.domain.v2.TermMapping
+import org.apache.commons.logging.LogFactory
 import java.util.concurrent.Callable
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
@@ -28,7 +30,9 @@ import java.util.concurrent.Executors
 
 /** V2 阶段 2/3 有界分批与合并辅助工具，确保长篇小说每次请求的实体、关系和摘要均受预算约束。 */
 internal object V2Batching {
+    private val log = LogFactory.getLog(V2Batching::class.java)
     private const val MAX_HIERARCHY_ROUNDS = 4
+    private const val MIN_SPLIT_BATCH_ENTITIES = 4
     private const val MAX_TERMS_PER_BATCH = 25
     private const val MAX_UNCERTAIN_PER_BATCH = 25
     private const val MAX_FACTION_PERSONS = 45
@@ -36,6 +40,8 @@ internal object V2Batching {
     private const val MAX_FACTION_SUMMARIES = 30
     private const val MAX_BRIDGE_PERSONS = 12
     private const val MAX_SUMMARY_RELS = 5
+    private val RETRYABLE_FAILURE_MARKERS =
+        listOf("TIMEOUT", "RATE_LIMITED", "NETWORK", "PROVIDER_ERROR", "UNEXPECTED_REPLY")
 
     /** 有界在途并发执行：任意批次失败或收到取消信号后立即停止派发剩余批次并中断在途任务。 */
     fun <I, O> runBounded(
@@ -100,7 +106,7 @@ internal object V2Batching {
             throw (e.cause ?: e)
         }
 
-    /** 拆分并按批次打包阶段 2 歧义簇：普通簇合并装批，单个超大簇独立走层级分段归并。 */
+    /** 拆分并按批次打包阶段 2 歧义簇：先做确定性同名预折合，单代表直接放行，超大簇按名称排序分层归并。 */
     fun resolveAmbiguous(
         ambiguous: List<EntityCluster>,
         relationSummary: Map<String, List<String>>,
@@ -109,27 +115,39 @@ internal object V2Batching {
         resolver: V2EntityResolver,
     ): Pair<List<ResolvedGroup>, ModelCallStats> {
         val maxEntities = config.entityBatchMaxEntities
-        val (oversized, normal) = ambiguous.partition { it.entities.size > maxEntities }
         val groups = mutableListOf<ResolvedGroup>()
+        val foldedSummaries = linkedMapOf<String, List<String>>()
+        val allOrigins = linkedMapOf<String, Set<String>>()
+        val toResolve = mutableListOf<EntityCluster>()
+        for (raw in ambiguous) {
+            val folded = EntityPreFolder.fold(raw, relationSummary)
+            allOrigins.putAll(folded.originByRef)
+            foldedSummaries.putAll(folded.relationSummary)
+            if (folded.cluster.entities.size == 1) {
+                singleEntityGroup(folded.cluster.entities.first(), folded.originByRef)?.let { groups += it }
+            } else {
+                toResolve += folded.cluster
+            }
+        }
+        val (oversized, normal) = toResolve.partition { it.entities.size > maxEntities }
         var stats = ModelCallStats()
-        val normalBatches = packNormalClusters(normal, maxEntities)
         val normalResults =
-            runBounded(normalBatches, config.concurrency, control) { batch ->
-                resolver.resolve(batch, relationSummary, control)
+            runBounded(packNormalClusters(normal, maxEntities), config.concurrency, control) { batch ->
+                resolveBatchSafely(batch, foldedSummaries, control, resolver)
             }
         for (res in normalResults) {
-            groups += res.groups
+            groups += expandGroups(res.groups, allOrigins)
             stats += res.stats
         }
         for (large in oversized) {
-            val (largeGroups, largeStats) = resolveLargeCluster(large, relationSummary, control, config, resolver)
-            groups += largeGroups
+            val (largeGroups, largeStats) = resolveLargeCluster(large, foldedSummaries, control, config, resolver)
+            groups += expandGroups(largeGroups, allOrigins)
             stats += largeStats
         }
         return groups to stats
     }
 
-    /** 超大歧义簇分段裁决并生成代表实体逐轮归并，保证每次请求实体数始终不超过上限。 */
+    /** 超大歧义簇分段裁决并生成代表实体逐轮归并：奇轮按正向主名、偶轮按反向主名切片，保证每次请求实体数受限。 */
     private fun resolveLargeCluster(
         cluster: EntityCluster,
         relationSummary: Map<String, List<String>>,
@@ -138,18 +156,19 @@ internal object V2Batching {
         resolver: V2EntityResolver,
     ): Pair<List<ResolvedGroup>, ModelCallStats> {
         val maxEntities = config.entityBatchMaxEntities
-        var currentEntities = cluster.entities.sortedBy { it.chapterOrder }
+        var currentEntities = cluster.entities
         var originByRef = currentEntities.associate { it.ref to setOf(it.ref) }
         var currentSummary = relationSummary
         var totalStats = ModelCallStats()
         for (round in 1..MAX_HIERARCHY_ROUNDS) {
+            val ordered = EntityPreFolder.sortForSlicing(currentEntities, reverseName = round % 2 == 0)
             val slices =
-                currentEntities.chunked(maxEntities).mapIndexed { idx, slice ->
+                ordered.chunked(maxEntities).mapIndexed { idx, slice ->
                     EntityCluster("${cluster.id}_r${round}s${idx + 1}", slice, cluster.reasons)
                 }
             val batchResults =
                 runBounded(slices, config.concurrency, control) { sub ->
-                    resolver.resolve(listOf(sub), currentSummary, control)
+                    resolveBatchSafely(listOf(sub), currentSummary, control, resolver)
                 }
             val roundGroups = batchResults.flatMap { it.groups }
             totalStats = batchResults.fold(totalStats) { acc, r -> acc + r.stats }
@@ -162,6 +181,71 @@ internal object V2Batching {
             currentSummary = promoted.third
         }
         return emptyList<ResolvedGroup>() to totalStats
+    }
+
+    /** 单批实体归并容错：遇瞬时超时或回复异常时拆半重试一次，仍失败则退化保留批内代表组，避免单批抖动中断整书。 */
+    private fun resolveBatchSafely(
+        clusters: List<EntityCluster>,
+        relationSummary: Map<String, List<String>>,
+        control: ModelCallControl,
+        resolver: V2EntityResolver,
+        canSplit: Boolean = true,
+    ): EntityBatchResult =
+        try {
+            resolver.resolve(clusters, relationSummary, control)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (control.cancel.isCancelled() || !isRetryableBatchError(e)) throw e
+            val total = clusters.sumOf { it.entities.size }
+            if (canSplit && total >= MIN_SPLIT_BATCH_ENTITIES) {
+                log.warn("阶段二批次（$total 实体）调用异常，拆半重试：${e.message}")
+                val (left, right) = splitBatchInHalf(clusters)
+                val l = resolveBatchSafely(left, relationSummary, control, resolver, canSplit = false)
+                val r = resolveBatchSafely(right, relationSummary, control, resolver, canSplit = false)
+                EntityBatchResult(l.groups + r.groups, l.stats + r.stats)
+            } else {
+                log.warn("阶段二批次（$total 实体）重试后仍失败，退化保留预折合代表组：${e.message}")
+                EntityBatchResult(clusters.flatMap { c -> c.entities.mapNotNull(::fallbackGroup) }, ModelCallStats())
+            }
+        }
+
+    private fun isRetryableBatchError(error: Exception): Boolean {
+        val msg = error.message.orEmpty()
+        return RETRYABLE_FAILURE_MARKERS.any { it in msg }
+    }
+
+    private fun splitBatchInHalf(clusters: List<EntityCluster>): Pair<List<EntityCluster>, List<EntityCluster>> {
+        if (clusters.size > 1) {
+            val mid = clusters.size / 2
+            return clusters.subList(0, mid) to clusters.subList(mid, clusters.size)
+        }
+        val only = clusters.first()
+        val mid = only.entities.size / 2
+        val left = EntityCluster("${only.id}_a", only.entities.subList(0, mid), only.reasons)
+        val right = EntityCluster("${only.id}_b", only.entities.subList(mid, only.entities.size), only.reasons)
+        return listOf(left) to listOf(right)
+    }
+
+    private fun singleEntityGroup(
+        entity: LocalEntity,
+        originByRef: Map<String, Set<String>>,
+    ): ResolvedGroup? {
+        val base = fallbackGroup(entity) ?: return null
+        val expanded = originByRef[entity.ref].orEmpty()
+        return if (expanded.isEmpty()) null else base.copy(memberRefs = expanded)
+    }
+
+    private fun fallbackGroup(entity: LocalEntity): ResolvedGroup? {
+        val formal = entity.stableNames.firstOrNull()?.name?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        val aliases = entity.stableNames.map { it.name.trim() }.filter { it.isNotEmpty() && it != formal }.distinct()
+        return ResolvedGroup(
+            formalName = formal,
+            aliases = aliases,
+            gender = entity.gender,
+            profile = entity.role,
+            memberRefs = setOf(entity.ref),
+        )
     }
 
     private fun promoteRepresentatives(

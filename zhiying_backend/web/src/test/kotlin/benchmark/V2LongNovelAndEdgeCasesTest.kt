@@ -41,6 +41,7 @@ import com.zhiying.domain.v2.ChapterChunker
 import com.zhiying.domain.v2.ChunkObservation
 import com.zhiying.domain.v2.EntityBlocking
 import com.zhiying.domain.v2.EntityCluster
+import com.zhiying.domain.v2.EntityPreFolder
 import com.zhiying.domain.v2.LocalEntity
 import com.zhiying.domain.v2.LocalInteraction
 import com.zhiying.domain.v2.LocalName
@@ -378,6 +379,87 @@ class V2LongNovelAndEdgeCasesTest {
                 .mapNotNull { it.importance }
                 .toSet()
         check(Importance.PROTAGONIST in tiers && Importance.SUPPORTING in tiers && Importance.MINOR in tiers)
+    }
+
+    @Test
+    fun `阶段二预折合压缩重复同名与同锚点语境实体，保留同块与性别冲突，且超时批次拆半容错`() {
+        val sameName =
+            (1..20).map { i ->
+                LocalEntity(
+                    "c$i#1:p1",
+                    "p1",
+                    ChapterId("c$i"),
+                    i,
+                    listOf(LocalName("阿辽沙", LocalNameKind.FORMAL)),
+                    if (i == 2) Gender.UNKNOWN else Gender.MALE,
+                    "修道士$i",
+                )
+            }
+        val sameChunkDup =
+            LocalEntity("c1#1:p2", "p2", ChapterId("c1"), 1, listOf(LocalName("阿辽沙", LocalNameKind.FORMAL)), Gender.MALE)
+        val femaleConflict =
+            LocalEntity("c21#1:p1", "p1", ChapterId("c21"), 21, listOf(LocalName("阿辽沙", LocalNameKind.FORMAL)), Gender.FEMALE)
+        val ctx1 = LocalEntity("c1#1:ctx", "ctx", ChapterId("c1"), 1, listOf(LocalName("父亲", LocalNameKind.CONTEXT)), Gender.MALE)
+        val ctx2 = LocalEntity("c2#1:ctx", "ctx", ChapterId("c2"), 2, listOf(LocalName("父亲", LocalNameKind.CONTEXT)), Gender.MALE)
+        val summary = mapOf(ctx1.ref to listOf("父亲 → 米嘉"), ctx2.ref to listOf("父亲 → 米嘉"))
+
+        val folded =
+            EntityPreFolder.fold(
+                EntityCluster("C1", sameName + sameChunkDup + femaleConflict + ctx1 + ctx2, setOf("同名")),
+                summary,
+            )
+        // 男女同时冲突时，19 个男性阿辽沙折成 1 个 + 同块重复 1 个 + 女性 1 个 + 性别未知 1 个 + 2 个同锚点语境折成 1 个 -> 共 5 个代表
+        check(folded.cluster.entities.size == 5) { "预折合代表数不符：${folded.cluster.entities.size}" }
+        check(folded.originByRef.values.sumOf { it.size } == 24)
+
+        // 验证阶段 2 单批 TIMEOUT 时自动拆半重试并完成归并
+        val book = BookId("timeout-split")
+        val chapters = (1..4).map { i -> Chapter(ChapterId("t$i"), book, i, "第${i}章", TextRevision(1), "林家第${i}章正文。") }
+        val obs =
+            chapters.map { ch ->
+                val e1 =
+                    LocalEntity(
+                        "${ch.id.value}#1:a",
+                        "a",
+                        ch.id,
+                        ch.order,
+                        listOf(LocalName("林一${ch.order}", LocalNameKind.FORMAL), LocalName("林氏", LocalNameKind.ALIAS)),
+                        Gender.MALE,
+                    )
+                val e2 =
+                    LocalEntity(
+                        "${ch.id.value}#1:b",
+                        "b",
+                        ch.id,
+                        ch.order,
+                        listOf(LocalName("林二${ch.order}", LocalNameKind.FORMAL), LocalName("林氏", LocalNameKind.ALIAS)),
+                        Gender.MALE,
+                    )
+                ChunkObservation("${ch.id.value}#1", ch.id, ch.order, listOf(e1, e2), emptyList(), emptyList(), "摘要")
+            }
+        val splitCalls = AtomicInteger(0)
+        val timeoutThenSplit =
+            object : V2EntityResolver {
+                override fun resolve(
+                    clusters: List<EntityCluster>,
+                    relationSummaryByRef: Map<String, List<String>>,
+                    control: ModelCallControl,
+                ): EntityBatchResult {
+                    val count = clusters.sumOf { it.entities.size }
+                    if (count >= 6) error("模型调用失败 TIMEOUT：simulated timeout")
+                    splitCalls.incrementAndGet()
+                    val gs =
+                        clusters.flatMap { c ->
+                            c.entities.map { e ->
+                                ResolvedGroup(setOf(e.ref), e.stableNames.first().name, emptyList(), e.gender, null)
+                            }
+                        }
+                    return EntityBatchResult(gs, ModelCallStats(requests = 1))
+                }
+            }
+        val noopSynth = buildBoundedSynthesizer(AtomicInteger(0), AtomicInteger(0), AtomicInteger(0))
+        val merged = V2Pipeline(buildEpicExtractor(), timeoutThenSplit, noopSynth).merge(book, chapters, obs, ModelCallControl(), V2Config())
+        check(splitCalls.get() == 2 && merged.revision.persons.size == 8)
     }
 
     private fun buildEpicExtractor(): V2ChunkExtractor =
