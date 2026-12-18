@@ -18,10 +18,13 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.Collections
 
-/** 一个服务商的对话模型与其思考参数写法。 */
+/** 一个服务商的对话模型与连接元数据（含版本，服务商改地址后自愈缓存自动失效）。 */
 class ProviderModel(
     val chatModel: ChatModel,
     val thinkingStyle: ThinkingStyle,
+    val providerId: String = "",
+    val baseUrl: String = "",
+    val version: String = "",
 )
 
 @Component
@@ -59,36 +62,28 @@ class ProviderChatModels(
     private fun getOrBuild(
         providerId: String,
         connection: com.zhiying.infrastructure.persistence.ProviderConnection,
-    ): ProviderModel {
-        val key = cacheKey(providerId, connection.version)
-        pinned[key]?.let { return it }
-        val options =
-            OpenAiChatOptions
-                .builder()
-                .baseUrl(connection.baseUrl)
-                .apiKey(connection.apiKey)
-                .maxRetries(0)
-                .build()
-        val model = ProviderModel(OpenAiChatModel.builder().options(options).build(), connection.thinkingStyle)
-        pinned[key] = model
-        return model
-    }
+    ): ProviderModel =
+        pinned.computeIfAbsent(cacheKey(providerId, connection.version)) {
+            val options =
+                OpenAiChatOptions
+                    .builder()
+                    .baseUrl(connection.baseUrl)
+                    .apiKey(connection.apiKey)
+                    .maxRetries(0)
+                    .build()
+            ProviderModel(
+                OpenAiChatModel.builder().options(options).build(),
+                connection.thinkingStyle,
+                providerId,
+                connection.baseUrl,
+                connection.version,
+            )
+        }
 
     private fun cacheKey(
         providerId: String,
         version: String,
     ): String = "$providerId@$version"
-
-    /** 按服务商写法生成思考开关的请求体字段。 */
-    fun thinkingBody(
-        style: ThinkingStyle,
-        enabled: Boolean,
-    ): Map<String, Any> =
-        when (style) {
-            ThinkingStyle.DEEPSEEK -> mapOf("thinking" to mapOf("type" to if (enabled) "enabled" else "disabled"))
-            ThinkingStyle.ENABLE_THINKING -> mapOf("enable_thinking" to enabled)
-            ThinkingStyle.NONE -> emptyMap()
-        }
 
     /** 请求 OpenAI 兼容的 `GET {baseUrl}/models`，返回模型 ID。 */
     override fun models(providerId: String): List<String> {

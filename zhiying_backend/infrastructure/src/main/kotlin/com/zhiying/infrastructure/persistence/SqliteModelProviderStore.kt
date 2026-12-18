@@ -8,8 +8,10 @@ import com.zhiying.application.llm.ModelProviderStore
 import com.zhiying.application.llm.ProviderDraft
 import com.zhiying.application.llm.ThinkingStyle
 import com.zhiying.infrastructure.config.ZhiYingProperties
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import org.springframework.transaction.support.TransactionTemplate
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.sql.ResultSet
@@ -28,12 +30,18 @@ data class ProviderConnection(
 )
 
 @Repository
+@DependsOnDatabaseInitialization
 class SqliteModelProviderStore(
     private val jdbc: JdbcClient,
     properties: ZhiYingProperties,
+    transactions: TransactionTemplate,
 ) : ModelProviderStore {
     private val secret = properties.llm.secretKey
     private val random = SecureRandom()
+
+    init {
+        migrateLegacyThinkingStyleCheck(transactions)
+    }
 
     override fun list(): List<ModelProvider> =
         jdbc.sql("SELECT * FROM model_providers ORDER BY name").query { rs, _ -> provider(rs) }.list()
@@ -55,7 +63,7 @@ class SqliteModelProviderStore(
                 ProviderConnection(
                     rs.getString("base_url"),
                     decrypt(rs.getString("api_key_cipher")),
-                    ThinkingStyle.valueOf(rs.getString("thinking_style")),
+                    parseThinkingStyle(rs.getString("thinking_style")),
                     rs.getString("updated_at"),
                 )
             }.optional()
@@ -101,9 +109,40 @@ class SqliteModelProviderStore(
             rs.getString("id"),
             rs.getString("name"),
             rs.getString("base_url"),
-            ThinkingStyle.valueOf(rs.getString("thinking_style")),
+            parseThinkingStyle(rs.getString("thinking_style")),
             rs.getString("key_hint"),
         )
+
+    private fun parseThinkingStyle(raw: String?): ThinkingStyle = ThinkingStyle.entries.firstOrNull { it.name == raw } ?: ThinkingStyle.AUTO
+
+    /** 旧库建表带 `CHECK (thinking_style IN ('DEEPSEEK', 'ENABLE_THINKING', 'NONE'))`，启动时无损重建表放宽约束。 */
+    private fun migrateLegacyThinkingStyleCheck(transactions: TransactionTemplate) {
+        val ddl =
+            jdbc
+                .sql("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'model_providers'")
+                .query(String::class.java)
+                .optional()
+                .orElse("")
+        if (!ddl.contains("CHECK", ignoreCase = true)) return
+        transactions.executeWithoutResult {
+            jdbc.sql("DROP TABLE IF EXISTS model_providers_migrated").update()
+            jdbc
+                .sql(
+                    "CREATE TABLE model_providers_migrated (" +
+                        "id TEXT PRIMARY KEY, name TEXT NOT NULL, base_url TEXT NOT NULL, " +
+                        "api_key_cipher TEXT NOT NULL, key_hint TEXT NOT NULL, " +
+                        "thinking_style TEXT NOT NULL DEFAULT 'AUTO', updated_at TEXT NOT NULL, " +
+                        "updated_by TEXT NOT NULL REFERENCES accounts(id))",
+                ).update()
+            jdbc
+                .sql(
+                    """INSERT INTO model_providers_migrated (id, name, base_url, api_key_cipher, key_hint, thinking_style, updated_at, updated_by)
+                    SELECT id, name, base_url, api_key_cipher, key_hint, thinking_style, updated_at, updated_by FROM model_providers""",
+                ).update()
+            jdbc.sql("DROP TABLE model_providers").update()
+            jdbc.sql("ALTER TABLE model_providers_migrated RENAME TO model_providers").update()
+        }
+    }
 
     /** 密文格式：Base64(12 字节 IV + GCM 密文)。 */
     private fun encrypt(plain: String): String {

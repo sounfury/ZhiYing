@@ -304,7 +304,7 @@ V2 彻底取消多轮工具循环 Agent，全流程收敛为 **4 个无状态结
   - `params`：正整数参数 `chunk_max_chars`（默认 `4000`，阶段 1 切块上限）、`min_groups`、`max_groups`（团体数量参考范围，校验 `min_groups <= max_groups`）。
   - `prompt`：四个调用点系统提示词 `reading`、`entity`、`reconcile`、`affiliation`，默认值为代码内置文字；校验非法占位符与空文本。
   - `model`：三档模型配置 `READING` / `POST_PROCESS` / `AFFILIATION`（`{providerId, model, thinking}`），无默认值，未配置启动分析报 `MODEL_NOT_CONFIGURED`。
-- **服务商（`model_providers`）**：全部在后台维护，密钥由 `zhiying.llm.secret-key` 派生的 AES-GCM 密钥加密；支持 `DEEPSEEK` / `ENABLE_THINKING` / `NONE` 三种思考参数写法；被引用服务商禁止删除。
+- **服务商（`model_providers`）**：全部在后台维护，密钥由 `zhiying.llm.secret-key` 派生的 AES-GCM 密钥加密；思考参数默认 `AUTO` 按地址与模型自动识别（直连已知厂商按各自扩展字段，其余优先用标准 `reasoning_effort`，上游 400/422 拒绝时自动降级并记忆），高级设置支持手动覆盖为 `REASONING_EFFORT` / `DEEPSEEK` / `ENABLE_THINKING` / `NONE`；被引用服务商禁止删除。
 - **配置快照**：任务登记时一次快照生效模型、提示词与参数写入 `ModelCallControl`，任务全程固定，并据此计算章抽取复用版本与整书 `method_version`（§5.4）。
 
 ### 5.8 反馈

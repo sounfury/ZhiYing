@@ -50,6 +50,7 @@ h4 {
   border: 1px solid var(--line-2);
   background: var(--panel);
   color: var(--ink);
+  text-decoration: none;
   cursor: pointer;
   font-weight: 500;
   white-space: nowrap;

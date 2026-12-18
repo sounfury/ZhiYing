@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS model_providers (
     base_url TEXT NOT NULL,
     api_key_cipher TEXT NOT NULL,
     key_hint TEXT NOT NULL,
-    thinking_style TEXT NOT NULL CHECK (thinking_style IN ('DEEPSEEK', 'ENABLE_THINKING', 'NONE')),
+    thinking_style TEXT NOT NULL DEFAULT 'AUTO',
     updated_at TEXT NOT NULL,
     updated_by TEXT NOT NULL REFERENCES accounts(id)
 );

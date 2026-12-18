@@ -55,6 +55,8 @@ zhiying:
   model-call:
     # 模型调用执行政策（所有调用点共用）；SDK 内部重试已关闭，重试只在这里发生
     timeout: 120s
+    # 后台模型连接测试的单次请求超时，避免连通性探测长时间卡死
+    probe-timeout: 30s
     # 限流、超时、网络、服务端错误可重试；鉴权、余额不足、参数被拒不重试
     max-retries: 2
     retry-base-delay: 500ms

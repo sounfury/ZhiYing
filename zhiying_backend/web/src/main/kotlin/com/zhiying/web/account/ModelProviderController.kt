@@ -55,7 +55,7 @@ data class ProviderRequest(
     val name: String,
     val baseUrl: String,
     val apiKey: String = "",
-    val thinkingStyle: ThinkingStyle = ThinkingStyle.NONE,
+    val thinkingStyle: ThinkingStyle = ThinkingStyle.AUTO,
 ) {
     fun draft() = ProviderDraft(name, baseUrl, apiKey, thinkingStyle)
 }

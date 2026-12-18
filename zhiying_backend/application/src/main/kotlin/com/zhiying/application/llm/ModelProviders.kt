@@ -8,15 +8,21 @@ import com.zhiying.domain.account.Account
 import org.springframework.stereotype.Service
 import java.util.UUID
 
-/** 服务商开关思考模式的请求参数写法。 */
+/** 服务商开关思考模式的请求参数写法；默认为 [AUTO]，按地址与模型自动识别并在被拒时降级。 */
 enum class ThinkingStyle {
-    /** DeepSeek：`thinking: {type: enabled|disabled}`。 */
+    /** 自动识别（默认）：直连已知服务商按厂商规范，其余（含 Magpie / OpenAI / 中转站）按标准 reasoning_effort 并支持降级。 */
+    AUTO,
+
+    /** OpenAI 标准：`reasoning_effort: "medium" | "none"`（兼容 Magpie、OpenAI、OpenRouter 等）。 */
+    REASONING_EFFORT,
+
+    /** DeepSeek / 火山方舟 / 智谱：`thinking: {type: enabled|disabled}`。 */
     DEEPSEEK,
 
     /** 通义、硅基流动、vLLM 等：`enable_thinking: true|false`。 */
     ENABLE_THINKING,
 
-    /** 不支持开关，不发送思考参数。 */
+    /** 显式禁用：不发送任何思考控制参数。 */
     NONE,
 }
 
@@ -34,7 +40,7 @@ data class ProviderDraft(
     val name: String,
     val baseUrl: String,
     val apiKey: String,
-    val thinkingStyle: ThinkingStyle,
+    val thinkingStyle: ThinkingStyle = ThinkingStyle.AUTO,
 )
 
 /** 管理员新增的服务商存储；实现方负责加密密钥。 */

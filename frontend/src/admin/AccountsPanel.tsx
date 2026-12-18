@@ -1,124 +1,463 @@
-/** 管理员账号页签：生成并查看邀请码（可指定被邀请用户的书数与 token 上限），为指定用户重置密码。 */
-import { useEffect, useState, type FormEvent } from 'react'
+/** 管理员账号页签：全宽管理邀请码（支持筛选、额度配置与一键复制）及可视化用户列表、带强密码生成的密码重置弹窗。 */
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Alert,
+  App as AntApp,
+  Avatar,
+  Button,
+  Card,
+  Col,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Row,
+  Segmented,
+  Space,
+  Table,
+  Tag,
+  Typography,
+  type TableProps,
+} from 'antd'
+import {
+  CopyOutlined,
+  KeyOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SafetyCertificateOutlined,
+} from '@ant-design/icons'
 import { createInvitation, listInvitations, listUsers, resetPassword, type Invitation, type User } from '../authApi'
 import { useAuth } from '../useAuth'
+import { errorMessage } from './adminTheme'
 
-const quota = (n: number | null) => (n === null ? '沿用设置' : n === 0 ? '不限' : n.toLocaleString())
+const fmtQuota = (n: number | null, unit: string) =>
+  n === null ? (
+    <Typography.Text type="secondary">沿用设置</Typography.Text>
+  ) : n === 0 ? (
+    <Tag variant="filled">不限</Tag>
+  ) : (
+    <span className="adm-num">
+      {n.toLocaleString()} {unit}
+    </span>
+  )
+
+/** 生成 14 位易读且不含混淆字符的随机强密码。 */
+function generateRandomPassword(length = 14): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%'
+  const buf = new Uint32Array(length)
+  window.crypto.getRandomValues(buf)
+  return Array.from(buf, (n) => chars[n % chars.length]).join('')
+}
+
+type InviteFilter = 'all' | 'active' | 'exhausted'
+
+type InviteFormValues = {
+  maxUses: number
+  maxBooks?: number | null
+  maxTokens?: number | null
+}
 
 export default function AccountsPanel() {
-  const { user, refresh } = useAuth()
+  const { message } = AntApp.useApp()
+  const { user: currentUser, refresh } = useAuth()
   const [invitations, setInvitations] = useState<Invitation[]>([])
   const [users, setUsers] = useState<User[]>([])
-  const [loaded, setLoaded] = useState(false)
-  const [maxUses, setMaxUses] = useState('1')
-  const [maxBooks, setMaxBooks] = useState('')
-  const [maxTokens, setMaxTokens] = useState('')
-  const [userId, setUserId] = useState('')
-  const [password, setPassword] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
-  const [copied, setCopied] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [inviteFilter, setInviteFilter] = useState<InviteFilter>('all')
+  const [userQuery, setUserQuery] = useState('')
 
-  useEffect(() => {
-    let cancelled = false
-    void Promise.all([listInvitations(), listUsers()]).then(([codes, accounts]) => {
-      if (cancelled) return
+  // 密码重置弹窗
+  const [resetTarget, setResetTarget] = useState<User | null>(null)
+  const [resetBusy, setResetBusy] = useState(false)
+  const [inviteForm] = Form.useForm<InviteFormValues>()
+  const [resetForm] = Form.useForm<{ password: string }>()
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const [codes, accounts] = await Promise.all([listInvitations(), listUsers()])
       setInvitations(codes.invitations)
       setUsers(accounts.users)
-      setUserId(accounts.users[0]?.id ?? '')
-      setLoaded(true)
-    }).catch((e) => {
-      if (!cancelled) setError(e instanceof Error ? e.message : String(e))
-    })
-    return () => { cancelled = true }
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
-  const onCreate = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const uses = Number(maxUses)
-    if (!Number.isSafeInteger(uses) || uses < 1 || uses > 2147483647) {
-      setError('可用次数必须为 1–2147483647 的整数')
-      return
-    }
-    // 留空沿用全站设置
-    const books = maxBooks.trim() === '' ? null : Number(maxBooks)
-    const tokens = maxTokens.trim() === '' ? null : Number(maxTokens)
-    if ([books, tokens].some((n) => n !== null && (!Number.isSafeInteger(n) || n < 0))) {
-      setError('书数与 token 上限须为非负整数，留空沿用设置')
-      return
-    }
-    setBusy(true)
-    setError('')
-    setMessage('')
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const handleCreateInvitation = async (values: InviteFormValues) => {
+    const uses = Number(values.maxUses)
+    const books = values.maxBooks === undefined || values.maxBooks === null ? null : Number(values.maxBooks)
+    const tokens = values.maxTokens === undefined || values.maxTokens === null ? null : Number(values.maxTokens)
+
+    setCreating(true)
     try {
-      const invitation = await createInvitation({ maxUses: uses, maxBooks: books, maxTokens: tokens })
-      setInvitations((prev) => [invitation, ...prev])
-      setMessage(`邀请码已生成：${invitation.code}`)
+      const created = await createInvitation({ maxUses: uses, maxBooks: books, maxTokens: tokens })
+      setInvitations((prev) => [created, ...prev])
+      void navigator.clipboard?.writeText(created.code).then(
+        () => message.success(`邀请码已生成并复制：${created.code}`),
+        () => message.success(`邀请码已生成：${created.code}`),
+      )
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      message.error(errorMessage(e))
     } finally {
-      setBusy(false)
+      setCreating(false)
     }
-  }
-  const onReset = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const account = users.find((u) => u.id === userId)
-    if (!account || !window.confirm(`确定重置「${account.username}」的密码？`)) return
-    setBusy(true)
-    setError('')
-    setMessage('')
-    try {
-      await resetPassword(userId, password)
-      if (userId === user?.id) await refresh()
-      setPassword('')
-      setMessage(`已重置「${account.username}」的密码，请将新密码交给用户。`)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  const copy = (code: string) => {
-    void navigator.clipboard?.writeText(code).then(() => setCopied(code), () => setError('复制失败，请手动选中邀请码'))
   }
 
-  return <section className="adm-page" aria-label="账号管理">
-    <header className="adm-page-head"><div><h2>账号</h2><p className="hint">注册需要邀请码；用户忘记密码时由管理员重置。</p></div></header>
-    {!loaded && !error && <p className="adm-empty" role="status">正在加载管理员数据…</p>}
-    {error && <p className="adm-note err" role="alert">{error}</p>}
-    {message && <p className="adm-note" role="status">{message}</p>}
-    <div className="adm-grid">
-      <div className="adm-card">
-        <div className="adm-card-head"><div><h3>邀请码</h3><p className="hint">可用次数为能注册的人数；书数与 token 上限对用它注册的每个用户生效，留空沿用「设置」里的每人上限，0 表示不限。</p></div></div>
-        <form className="adm-inline" onSubmit={(e) => void onCreate(e)}>
-          <label className="adm-field">可用次数<input type="number" min="1" max="2147483647" step="1" required value={maxUses} onChange={(e) => setMaxUses(e.target.value)} disabled={busy} /></label>
-          <label className="adm-field">每人书数<input type="number" min="0" step="1" placeholder="沿用设置" value={maxBooks} onChange={(e) => setMaxBooks(e.target.value)} disabled={busy} /></label>
-          <label className="adm-field">每人 token<input type="number" min="0" step="1" placeholder="沿用设置" value={maxTokens} onChange={(e) => setMaxTokens(e.target.value)} disabled={busy} /></label>
-          <button type="submit" className="btn primary" disabled={busy || !loaded}>生成邀请码</button>
-        </form>
-        {loaded && (invitations.length === 0 ? <p className="adm-empty">还没有邀请码</p> : <div className="adm-table-wrap" style={{ marginTop: 16 }}><table className="adm-table">
-          <thead><tr><th>邀请码</th><th className="num">已用 / 上限</th><th className="num">每人书数</th><th className="num">每人 token</th><th /></tr></thead>
-          <tbody>{invitations.map((invitation) => <tr key={invitation.code}>
-            <td className="clip" title={invitation.code}><code>{invitation.code}</code></td>
-            <td className="num">{invitation.usedCount} / {invitation.maxUses}</td>
-            <td className="num">{quota(invitation.maxBooks)}</td>
-            <td className="num">{quota(invitation.maxTokens)}</td>
-            <td><div className="row-actions"><button type="button" className="btn ghost" onClick={() => copy(invitation.code)}>{copied === invitation.code ? '已复制' : '复制'}</button></div></td>
-          </tr>)}</tbody>
-        </table></div>)}
+  const copyText = (text: string, label: string) => {
+    void navigator.clipboard?.writeText(text).then(
+      () => message.success(`已复制${label}`),
+      () => message.error(`复制失败，请手动选中${label}`),
+    )
+  }
+
+  const openResetModal = (target: User) => {
+    resetForm.resetFields()
+    setResetTarget(target)
+  }
+
+  const handleResetPassword = async (values: { password: string }) => {
+    if (!resetTarget) return
+    setResetBusy(true)
+    try {
+      await resetPassword(resetTarget.id, values.password)
+      if (resetTarget.id === currentUser?.id) await refresh()
+      message.success(`已重置「${resetTarget.username}」的密码，请将新密码交给用户`)
+      setResetTarget(null)
+      resetForm.resetFields()
+    } catch (e) {
+      message.error(errorMessage(e))
+    } finally {
+      setResetBusy(false)
+    }
+  }
+
+  const filteredInvitations = useMemo(() => {
+    if (inviteFilter === 'active') return invitations.filter((i) => i.usedCount < i.maxUses)
+    if (inviteFilter === 'exhausted') return invitations.filter((i) => i.usedCount >= i.maxUses)
+    return invitations
+  }, [invitations, inviteFilter])
+
+  const activeCount = useMemo(() => invitations.filter((i) => i.usedCount < i.maxUses).length, [invitations])
+
+  const filteredUsers = useMemo(() => {
+    const q = userQuery.trim().toLowerCase()
+    return q ? users.filter((u) => u.username.toLowerCase().includes(q)) : users
+  }, [users, userQuery])
+
+  const invitationColumns: TableProps<Invitation>['columns'] = [
+    {
+      title: '邀请码',
+      dataIndex: 'code',
+      width: 260,
+      render: (code: string) => (
+        <Typography.Text code style={{ fontSize: 13 }}>
+          {code}
+        </Typography.Text>
+      ),
+    },
+    {
+      title: '状态',
+      key: 'status',
+      width: 120,
+      render: (_, record) => {
+        const remaining = record.maxUses - record.usedCount
+        return remaining > 0 ? (
+          <Tag color="success" variant="filled">
+            可用 · 剩 {remaining}
+          </Tag>
+        ) : (
+          <Tag color="default" variant="filled">
+            已用尽
+          </Tag>
+        )
+      },
+    },
+    {
+      title: '已用 / 上限',
+      key: 'uses',
+      align: 'right',
+      width: 110,
+      render: (_, r) => (
+        <span className="adm-num">
+          {r.usedCount} / {r.maxUses}
+        </span>
+      ),
+    },
+    {
+      title: '每人书数',
+      dataIndex: 'maxBooks',
+      align: 'right',
+      width: 120,
+      render: (v: number | null) => fmtQuota(v, '本'),
+    },
+    {
+      title: '每人累计 token',
+      dataIndex: 'maxTokens',
+      align: 'right',
+      width: 150,
+      render: (v: number | null) => fmtQuota(v, 'token'),
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      align: 'right',
+      width: 96,
+      render: (_, record) => (
+        <Button size="small" type="text" icon={<CopyOutlined />} onClick={() => copyText(record.code, '邀请码')}>
+          复制
+        </Button>
+      ),
+    },
+  ]
+
+  const userColumns: TableProps<User>['columns'] = [
+    {
+      title: '用户名',
+      dataIndex: 'username',
+      render: (username: string, record) => (
+        <Space size={10}>
+          <Avatar
+            size={28}
+            style={{
+              background: record.role === 'ADMIN' ? 'var(--accent)' : 'var(--panel-2)',
+              color: record.role === 'ADMIN' ? 'var(--accent-ink)' : 'var(--ink-2)',
+              border: '1px solid var(--line)',
+              fontSize: 12,
+              fontWeight: 600,
+            }}
+          >
+            {(username[0] ?? '?').toUpperCase()}
+          </Avatar>
+          <Typography.Text strong>{username}</Typography.Text>
+          {record.id === currentUser?.id && (
+            <Tag color="blue" variant="filled" style={{ marginInlineEnd: 0, fontSize: 11 }}>
+              当前登录
+            </Tag>
+          )}
+        </Space>
+      ),
+    },
+    {
+      title: '角色',
+      dataIndex: 'role',
+      width: 130,
+      render: (role: User['role']) =>
+        role === 'ADMIN' ? (
+          <Tag color="green" variant="filled">
+            管理员
+          </Tag>
+        ) : (
+          <Tag color="default" variant="filled">
+            普通用户
+          </Tag>
+        ),
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 140,
+      align: 'right',
+      render: (_, record) => (
+        <Button size="small" icon={<KeyOutlined />} onClick={() => openResetModal(record)}>
+          重置密码
+        </Button>
+      ),
+    },
+  ]
+
+  return (
+    <div className="adm-container">
+      <div className="adm-page-header">
+        <div>
+          <h2>账号与邀请</h2>
+          <p className="adm-page-desc">生成带个人额度规则的注册邀请码，查看全站账号并协助忘记密码的用户重置密码。</p>
+        </div>
+        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+          刷新
+        </Button>
       </div>
-      <div className="adm-card">
-        <div className="adm-card-head"><div><h3>重置密码</h3><p className="hint">重置后用户需用新密码重新登录。</p></div></div>
-        <form className="adm-form" onSubmit={(e) => void onReset(e)}>
-          <label className="adm-field">用户<select required value={userId} onChange={(e) => setUserId(e.target.value)} disabled={busy || !loaded}>
-            {users.length === 0 && <option value="">暂无用户</option>}
-            {users.map((account) => <option key={account.id} value={account.id}>{account.username}{account.role === 'ADMIN' ? '（管理员）' : ''}</option>)}
-          </select></label>
-          <label className="adm-field">新密码<input type="password" required minLength={8} maxLength={128} title="8–128 个字符" placeholder="8–128 个字符" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} disabled={busy} /></label>
-          <div className="adm-actions"><button type="submit" className="btn danger" disabled={busy || !loaded || !userId}>重置密码</button></div>
-        </form>
-      </div>
+
+      {error && <Alert type="error" showIcon title="加载账号数据失败" description={error} />}
+
+      <Card
+        className="adm-card-elevated"
+        title={
+          <Space>
+            <span>邀请码管理</span>
+            <Tag color={activeCount > 0 ? 'success' : 'default'} variant="filled">
+              可用 {activeCount} / 共 {invitations.length}
+            </Tag>
+          </Space>
+        }
+        extra={
+          <Segmented<InviteFilter>
+            size="small"
+            value={inviteFilter}
+            onChange={setInviteFilter}
+            options={[
+              { label: '全部', value: 'all' },
+              { label: '可用', value: 'active' },
+              { label: '已用尽', value: 'exhausted' },
+            ]}
+          />
+        }
+      >
+        <div
+          style={{
+            padding: '14px 16px 2px',
+            marginBottom: 16,
+            borderRadius: 10,
+            background: 'var(--panel-2)',
+            border: '1px solid var(--line)',
+          }}
+        >
+          <Form<InviteFormValues>
+            form={inviteForm}
+            layout="vertical"
+            initialValues={{ maxUses: 1, maxBooks: null, maxTokens: null }}
+            onFinish={(v) => void handleCreateInvitation(v)}
+          >
+            <Row gutter={[12, 0]} align="bottom">
+              <Col xs={24} sm={12} md={6}>
+                <Form.Item
+                  label="可用次数"
+                  name="maxUses"
+                  rules={[{ required: true, message: '请输入可用次数' }]}
+                  style={{ marginBottom: 12 }}
+                >
+                  <InputNumber style={{ width: '100%' }} min={1} max={2147483647} precision={0} suffix="人" disabled={creating} />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12} md={6}>
+                <Form.Item label="每人书数上限" name="maxBooks" style={{ marginBottom: 12 }}>
+                  <InputNumber style={{ width: '100%' }} min={0} precision={0} placeholder="留空沿用设置，0 不限" suffix="本" disabled={creating} />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12} md={7}>
+                <Form.Item label="每人累计 token 上限" name="maxTokens" style={{ marginBottom: 12 }}>
+                  <InputNumber style={{ width: '100%' }} min={0} precision={0} placeholder="留空沿用设置，0 不限" suffix="token" disabled={creating} />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12} md={5}>
+                <Form.Item style={{ marginBottom: 12 }}>
+                  <Button type="primary" htmlType="submit" icon={<PlusOutlined />} block loading={creating} disabled={loading}>
+                    生成并复制
+                  </Button>
+                </Form.Item>
+              </Col>
+            </Row>
+          </Form>
+        </div>
+
+        <Table<Invitation>
+          rowKey="code"
+          loading={loading}
+          columns={invitationColumns}
+          dataSource={filteredInvitations}
+          locale={{ emptyText: <Empty description="暂无符合条件的邀请码" image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
+          pagination={{ pageSize: 10, hideOnSinglePage: true, showTotal: (t) => `共 ${t} 条邀请码` }}
+          scroll={{ x: 760 }}
+        />
+      </Card>
+
+      <Card
+        className="adm-card-elevated"
+        title={
+          <Space>
+            <span>账号列表</span>
+            <Tag variant="filled">{users.length} 位用户</Tag>
+          </Space>
+        }
+        extra={
+          <Input.Search
+            allowClear
+            size="small"
+            placeholder="搜索用户名"
+            style={{ width: 200 }}
+            value={userQuery}
+            onChange={(e) => setUserQuery(e.target.value)}
+          />
+        }
+      >
+        <Table<User>
+          rowKey="id"
+          loading={loading}
+          columns={userColumns}
+          dataSource={filteredUsers}
+          locale={{ emptyText: <Empty description="暂无用户" image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
+          pagination={{ pageSize: 12, hideOnSinglePage: true, showTotal: (t) => `共 ${t} 位用户` }}
+        />
+      </Card>
+
+      <Modal
+        title={resetTarget ? `重置「${resetTarget.username}」的密码` : '重置密码'}
+        open={resetTarget !== null}
+        onCancel={() => !resetBusy && setResetTarget(null)}
+        okText="确认重置"
+        cancelText="取消"
+        okButtonProps={{ danger: true, loading: resetBusy }}
+        onOk={() => resetForm.submit()}
+        destroyOnHidden
+      >
+        <Alert
+          type="warning"
+          showIcon
+          title="重置后该用户当前会话将失效，需使用新密码重新登录。"
+          style={{ marginBottom: 16 }}
+        />
+        <Form<{ password: string }> form={resetForm} layout="vertical" onFinish={(v) => void handleResetPassword(v)}>
+          <Form.Item
+            label="新密码（8–128 个字符）"
+            name="password"
+            rules={[
+              { required: true, message: '请输入新密码' },
+              { min: 8, max: 128, message: '密码长度须为 8–128 个字符' },
+            ]}
+          >
+            <Input.Password autoComplete="new-password" placeholder="输入或点击下方生成随机强密码" disabled={resetBusy} />
+          </Form.Item>
+          <Space>
+            <Button
+              size="small"
+              icon={<SafetyCertificateOutlined />}
+              disabled={resetBusy}
+              onClick={() => {
+                const pwd = generateRandomPassword()
+                resetForm.setFieldValue('password', pwd)
+                copyText(pwd, '随机密码')
+              }}
+            >
+              生成强密码并复制
+            </Button>
+            <Button
+              size="small"
+              type="text"
+              icon={<CopyOutlined />}
+              disabled={resetBusy}
+              onClick={() => {
+                const cur = resetForm.getFieldValue('password') as string | undefined
+                if (!cur) {
+                  message.warning('请先填写或生成密码')
+                  return
+                }
+                copyText(cur, '当前密码')
+              }}
+            >
+              复制当前密码
+            </Button>
+          </Space>
+        </Form>
+      </Modal>
     </div>
-  </section>
+  )
 }

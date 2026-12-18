@@ -140,7 +140,7 @@ flowchart TD
 
 ### diagnostics · 模型诊断
 
-- **职责**：仅管理员可指定服务商、模型名与思考开关，检查模型服务能否完成对话、工具调用与结构化输出；后台复用原诊断接口，报告不返回服务地址或密钥。
+- **职责**：仅管理员可指定服务商、模型名与思考开关，并行检查模型服务能否完成对话与结构化输出；后台复用原诊断接口，报告不返回服务地址或密钥。
 - **对应位置**：`application/`（`com.zhiying.application.diagnostics`）。
 
 [探索这个子系统](#module=com/zhiying/application/diagnostics)
