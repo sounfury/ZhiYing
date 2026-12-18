@@ -1,4 +1,6 @@
 /** ZhiYing 后端客户端（经 Vite 代理到 Kotlin 后端 :8080）；新旧接口差异在本文件内转换，组件沿用原类型。 */
+import { chapterFocusParams, type ChapterFocusParam } from './chapterQuery'
+export { chapterFocusParams, type ChapterFocusParam, type ChapterMode } from './chapterQuery'
 import { toChapterLedger } from './ledgerAdapter'
 export { toChapterLedger } from './ledgerAdapter'
 
@@ -123,18 +125,6 @@ export type GraphFaction = {
   all_member_ids: string[]
   inferred: boolean
   needs_review: string[]
-}
-
-/** 章节聚焦：single = 仅第 to 章（from = to）；range = 第 from～to 章 */
-export type ChapterMode = 'single' | 'range'
-
-export type ChapterFocusParam = { mode: ChapterMode; from: number; to: number }
-
-/** 图、导出与分享链接共用的章节聚焦查询参数 */
-export function chapterFocusParams(focus: ChapterFocusParam): Record<string, string> {
-  return focus.mode === 'single'
-    ? { chapter_mode: 'single', chapter: String(focus.to) }
-    : { chapter_mode: 'range', chapter_from: String(focus.from), chapter_to: String(focus.to) }
 }
 
 export type GraphData = {

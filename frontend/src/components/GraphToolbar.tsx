@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChapterBrief, GraphFaction, RelationTypeMeta } from '../api'
 import type { ChapterFocusState } from '../types'
 import { UNASSIGNED_FACTION_ID } from '../factions'
-import type { LayoutMode } from './GraphView'
+import type { GenealogyFamilySummary, LayoutMode } from './GraphView'
 import { ChapterFocusBar } from './ChapterFocusBar'
 import { MoreFiltersMenu } from './MoreFiltersMenu'
 
@@ -19,6 +19,10 @@ export interface GraphToolbarProps {
 
   layoutMode: LayoutMode
   onLayoutModeChange: (v: LayoutMode) => void
+  /** 当前图识别出的有效家族；空数组时不展示族谱按钮（PRD §5.7.7） */
+  genealogyFamilies?: GenealogyFamilySummary[]
+  genealogyActive?: boolean
+  onToggleGenealogy?: () => void
   /** 当前图里的势力块 */
   factions: GraphFaction[]
   /** 只看这些势力块；空数组 = 全部 */
@@ -69,6 +73,14 @@ const Icon = {
       <circle cx="10" cy="10" r="8" strokeDasharray="2 2.4" />
     </svg>
   ),
+  genealogy: (
+    <svg viewBox="0 0 20 20" aria-hidden>
+      <circle cx="10" cy="4.2" r="2" />
+      <circle cx="4.8" cy="15.2" r="2" />
+      <circle cx="15.2" cy="15.2" r="2" />
+      <path d="M10 6.2v3.6M4.8 13.2V9.8h10.4v3.4" strokeLinejoin="round" />
+    </svg>
+  ),
   filter: (
     <svg viewBox="0 0 20 20" aria-hidden>
       <path d="M3 4.5h14l-5.3 6.2v4.6l-3.4 1.6v-6.2z" strokeLinejoin="round" />
@@ -102,6 +114,9 @@ export function GraphToolbar({
   onChapterFocusChange,
   layoutMode,
   onLayoutModeChange,
+  genealogyFamilies = [],
+  genealogyActive = false,
+  onToggleGenealogy,
   factions,
   selectedFactions,
   onSelectedFactionsChange,
@@ -160,6 +175,12 @@ export function GraphToolbar({
       ? `势力分区布局\n同一势力的人物聚在一起${noFactions ? '；本书没有可分的势力，暂按亲疏显示' : ''}\n点击切到亲疏扇区`
       : '亲疏扇区布局\n以中心人物为圆心，关系越强离得越近；同一势力朝同一方向\n点击切回势力分区'
 
+  const showGenealogyBtn = (genealogyFamilies.length > 0 || genealogyActive) && Boolean(onToggleGenealogy)
+  const totalFamilyMembers = genealogyFamilies.reduce((sum, f) => sum + f.memberIds.length, 0)
+  const genealogyTip = genealogyActive
+    ? '族谱视图（当前）\n按相对辈分排布家族血缘与婚姻脉络\n点击退出回到关系全景'
+    : `族谱视图\n识别出 ${genealogyFamilies.length} 组家族（共 ${totalFamilyMembers} 人）\n点击查看按世代排列的血缘脉络`
+
   return (
     <>
       <div className="float fx-chapter">
@@ -175,7 +196,7 @@ export function GraphToolbar({
       <div className="float fx-tools" role="toolbar" aria-label="图工具" ref={toolsRef}>
         <button
           type="button"
-          className={layoutMode === 'affinity' ? 'on' : ''}
+          className={!genealogyActive && layoutMode === 'affinity' ? 'on' : ''}
           data-tip={layoutTip}
           aria-label={layoutTitle}
           disabled={isRunning}
@@ -183,6 +204,19 @@ export function GraphToolbar({
         >
           {layoutMode === 'faction' ? Icon.faction : Icon.affinity}
         </button>
+        {showGenealogyBtn && (
+          <button
+            type="button"
+            className={genealogyActive ? 'on' : ''}
+            data-tip={genealogyTip}
+            aria-label={genealogyActive ? '退出族谱视图' : '进入族谱视图'}
+            aria-pressed={genealogyActive}
+            disabled={isRunning}
+            onClick={onToggleGenealogy}
+          >
+            {Icon.genealogy}
+          </button>
+        )}
         <button
           type="button"
           className={filterOpen ? 'on' : ''}
@@ -239,6 +273,7 @@ export function GraphToolbar({
             factions={layoutMode === 'faction' ? factions : null}
             selectedFactions={selectedFactions}
             onSelectedFactionsChange={onSelectedFactionsChange}
+            inGenealogy={genealogyActive}
             disabled={isRunning}
           />
         </div>

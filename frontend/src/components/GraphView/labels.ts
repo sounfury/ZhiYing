@@ -19,6 +19,8 @@ export function placeLabels(scene: Scene, ctx: StyleCtx, focus: Focus): LabelLay
   const drawn = scene.edges.filter((e) => edgeShown(e, ctx, focus))
   const nodes = scene.nodes.map((n) => boxAt(n, n.r * 2 + 6, n.r * 2 + 6))
   const occupied: Box[] = [...nodes]
+  // 族谱虚拟结合节点也作为极小障碍避让
+  for (const u of scene.unions ?? []) occupied.push(boxAt(u, 14, 14))
   // 亲疏档名压在环顶（字距 2px），姓名和关系文字都让开
   const ringFont = ringLabelFont(ctx.zoom)
   for (const r of scene.rings) occupied.push(boxAt({ x: 0, y: -r.r }, textWidth(r.label, ringFont, ctx.palette.sans) + r.label.length * 2 + ringFont, ringFont * 1.5))
@@ -66,7 +68,7 @@ export function placeLabels(scene: Scene, ctx: StyleCtx, focus: Focus): LabelLay
     const fontSize = EDGE_LABEL_FONT * grow
     const label: EdgeLabel = { visible: false, ratio: 0.5, offsetY: 0, fontSize }
     edges.set(e.id, label)
-    if (!e.labelText || fontSize * ctx.zoom < 7.5) continue
+    if (!e.labelText || e.nonInteractive || fontSize * ctx.zoom < 7.5) continue
     if (!related && !selected && (focus.dimming || e.hardness === 'soft' || (scene.dense && ctx.zoom < 0.95))) continue
     const width = textWidth(e.labelText, fontSize, ctx.palette.sans, related || (scene.focusSingle && e.inFocus) ? 600 : 400)
     let placed = false

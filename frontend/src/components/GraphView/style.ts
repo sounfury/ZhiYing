@@ -14,7 +14,18 @@ import { EDGE_LABEL_FONT, nameFontSize, ringLabelFont } from './geometry'
 import type { LabelLayout } from './labels'
 import { edgeDirection } from '../../relationDirection'
 import { FACTION_SLOTS } from '../../factions'
-import type { Hardness, Scene, SceneCombo, SceneEdge, SceneNode, SceneRing, SceneTwin } from './types'
+import type {
+  GenealogyEdgeKind,
+  Hardness,
+  Scene,
+  SceneCombo,
+  SceneEdge,
+  SceneLane,
+  SceneNode,
+  SceneRing,
+  SceneTwin,
+  SceneUnion,
+} from './types'
 
 export type Palette = {
   canvas: string
@@ -89,6 +100,34 @@ export function computeFocus(scene: Scene, ctx: StyleCtx): Focus {
   const selectedLabelEdges = new Set<string>()
   // 悬停本体或分身都按人物算：他在各势力里的节点、关系与对方一起高亮
   const hoverPerson = ctx.hoverNode ? (scene.nodes.find((n) => n.id === ctx.hoverNode)?.personId ?? null) : null
+  const gen = scene.genealogy
+
+  if (gen) {
+    // 族谱专视（PRD §5.7.7）：悬停或单击人物高亮其直系先祖、后代、配偶及相关连线
+    const focusPerson = hoverPerson ?? (!ctx.hoverEdge && !ctx.selectedEdge ? ctx.selectedNode : null)
+    if (focusPerson && gen.lineageOf[focusPerson]) {
+      const lin = gen.lineageOf[focusPerson]
+      for (const id of lin.nodes) nodes.add(id)
+      for (const id of lin.edges) {
+        edges.add(id)
+        if (hoverPerson) labelEdges.add(id)
+        else selectedLabelEdges.add(id)
+      }
+    } else if (ctx.hoverEdge || ctx.selectedEdge) {
+      const eid = ctx.hoverEdge ?? ctx.selectedEdge
+      const e = scene.edges.find((x) => x.id === eid)
+      if (e) {
+        if (e.kinParents) for (const p of e.kinParents) nodes.add(p)
+        else nodes.add(e.source)
+        nodes.add(e.target)
+        edges.add(e.id)
+        labelEdges.add(e.id)
+      }
+    }
+    const dimming = nodes.size > 0
+    return { dimming, person: focusPerson, nodes, edges, labelEdges, selectedLabelEdges }
+  }
+
   if (hoverPerson) {
     for (const n of scene.nodes) if (n.personId === hoverPerson) nodes.add(n.id)
     for (const e of scene.edges) {
@@ -181,6 +220,37 @@ const LINE: Record<Hardness, { width: number; dash: number[] | undefined }> = {
   soft: { width: 1.5, dash: [1.5, 5] },
 }
 
+export type GenealogyStroke = {
+  width: number
+  dash: number[] | undefined
+  colorKey: 'hard' | 'medium' | 'soft' | 'muted'
+  arrows: 'none' | 'end' | 'edge'
+  baseOpacity: number
+}
+
+export const GENEALOGY_LINE: Record<GenealogyEdgeKind, GenealogyStroke> = {
+  birth: { width: 2.2, dash: undefined, colorKey: 'hard', arrows: 'none', baseOpacity: 1 },
+  spouse: { width: 3.1, dash: undefined, colorKey: 'hard', arrows: 'none', baseOpacity: 1 },
+  adoptive: { width: 2.0, dash: [8, 4], colorKey: 'hard', arrows: 'end', baseOpacity: 0.95 },
+  step: { width: 2.0, dash: [8, 3, 2, 3], colorKey: 'medium', arrows: 'end', baseOpacity: 0.95 },
+  ex_spouse: { width: 1.8, dash: [5, 4], colorKey: 'medium', arrows: 'none', baseOpacity: 0.85 },
+  engaged: { width: 1.7, dash: [2, 4], colorKey: 'medium', arrows: 'none', baseOpacity: 0.85 },
+  cross_spouse: { width: 2.3, dash: [6, 3], colorKey: 'hard', arrows: 'none', baseOpacity: 0.95 },
+  sibling: { width: 1.6, dash: [4, 4], colorKey: 'medium', arrows: 'edge', baseOpacity: 0.85 },
+  indirect: { width: 1.7, dash: [6, 5], colorKey: 'medium', arrows: 'edge', baseOpacity: 0.88 },
+  in_law: { width: 1.5, dash: [2, 5], colorKey: 'soft', arrows: 'none', baseOpacity: 0.72 },
+  non_kin: { width: 1.5, dash: [5, 4], colorKey: 'muted', arrows: 'edge', baseOpacity: 0.72 },
+  union_stem: { width: 1.4, dash: [3, 3], colorKey: 'medium', arrows: 'none', baseOpacity: 0.7 },
+}
+
+/** 按实际绘制方向算箭头。族谱里长辈在起点，原边的人物顺序可能正好相反。 */
+export function sceneArrows(e: SceneEdge) {
+  if (!e.genealogyKind) return edgeDirection(e.edge)
+  const arrows = GENEALOGY_LINE[e.genealogyKind].arrows
+  if (arrows !== 'edge') return { startArrow: false, endArrow: arrows === 'end' }
+  return edgeDirection({ person_a: e.source, person_b: e.target, tags: e.visibleTags ?? e.edge.tags })
+}
+
 export function edgeStyle(
   e: SceneEdge,
   scene: Scene,
@@ -189,38 +259,41 @@ export function edgeStyle(
   labels: LabelLayout,
 ): Record<string, unknown> {
   const p = ctx.palette
-  const line = LINE[e.hardness]
-  const selected = ctx.selectedEdge === e.id
-  const { startArrow, endArrow } = edgeDirection(e.edge)
+  const gk = e.genealogyKind ? GENEALOGY_LINE[e.genealogyKind] : null
+  const line = gk ? { width: gk.width, dash: gk.dash } : LINE[e.hardness]
+  const selected = !e.nonInteractive && ctx.selectedEdge === e.id
+  const { startArrow, endArrow } = sceneArrows(e)
   const lit = focus.edges.has(e.id)
   const past = scene.focusSingle && !e.inFocus
   const now = scene.focusSingle && e.inFocus
 
-  let opacity = past ? 0.3 : 1
+  let opacity = past ? 0.3 : (gk?.baseOpacity ?? 1)
   if (focus.dimming) opacity = lit ? 1 : DIM * 0.8
-  else if (!past && !selected && e.latestChange === 'end') opacity = 0.62
+  else if (!past && !selected && e.latestChange === 'end') opacity = Math.min(opacity, 0.62)
   const shown = edgeShown(e, ctx, focus)
   if (!shown) opacity = 0
 
   const related = focus.labelEdges.has(e.id)
   const label = labels.edges.get(e.id)!
   const grow = label.fontSize / EDGE_LABEL_FONT
+  const baseStroke = gk ? p[gk.colorKey] : p[e.hardness]
 
   return {
-    stroke: selected ? p.warn : p[e.hardness],
-    lineWidth: line.width + (now ? 1.6 : 0) + (selected ? 1.4 : lit ? 0.6 : 0),
+    stroke: selected ? p.warn : baseStroke,
+    lineWidth: line.width + (now ? 1.5 : 0) + (selected ? 1.4 : lit ? 0.6 : 0),
     lineDash: line.dash,
     lineCap: 'round',
     startArrow,
     endArrow,
-    startArrowSize: 8,
-    endArrowSize: 8,
-    controlPoints: e.controlPoints.map((p) => [p.x, p.y]),
+    startArrowSize: 7,
+    endArrowSize: 7,
+    controlPoints: e.controlPoints.map((pt) => [pt.x, pt.y]),
+    ortho: Boolean(e.ortho),
     opacity,
-    cursor: 'pointer',
-    pointerEvents: shown ? 'auto' : 'none',
-    increasedLineWidthForHitTesting: 8,
-    zIndex: lit || selected ? 3 : now ? 1 : 0,
+    cursor: e.nonInteractive ? 'default' : 'pointer',
+    pointerEvents: shown && !e.nonInteractive ? 'auto' : 'none',
+    increasedLineWidthForHitTesting: e.nonInteractive ? 0 : 8,
+    zIndex: lit || selected ? 3 : now ? 1 : e.genealogyKind === 'non_kin' ? -1 : 0,
     label: label.visible,
     labelText: e.labelText,
     labelPlacement: label.ratio,
@@ -276,6 +349,67 @@ export function ringStyle(r: SceneRing, ctx: StyleCtx, focus: Focus): Record<str
     labelFontFamily: p.sans,
     labelFontSize: size,
     labelLetterSpacing: 2,
+    labelStroke: p.canvas,
+    labelLineWidth: size / 3,
+    labelLineJoin: 'round',
+    labelPointerEvents: 'none',
+  }
+}
+
+/** 族谱虚拟结合节点：夫妻中点或单亲下方的小汇流点，不可交互 */
+export function unionStyle(u: SceneUnion, ctx: StyleCtx, focus: Focus): Record<string, unknown> {
+  const p = ctx.palette
+  const lit =
+    !focus.dimming ||
+    u.parentIds.some((id) => focus.nodes.has(id)) ||
+    u.childIds.some((id) => focus.nodes.has(id))
+  const solid = u.kind === 'spouse'
+  return {
+    x: u.x,
+    y: u.y,
+    size: u.kind === 'single' ? 7 : 9,
+    fill: solid ? p.hard : p.canvas,
+    stroke: solid ? p.canvas : p.medium,
+    lineWidth: 2,
+    opacity: lit ? 1 : DIM,
+    pointerEvents: 'none',
+    zIndex: 2,
+    icon: false,
+    label: false,
+  }
+}
+
+/** 族谱左侧相对世代泳道（极淡交替底带 + 左侧「第 k 代」标尺，不可交互） */
+export function laneStyle(l: SceneLane, ctx: StyleCtx, focus: Focus): Record<string, unknown> {
+  const p = ctx.palette
+  const w = Math.max(160, l.x1 - l.x0)
+  const size = ringLabelFont(ctx.zoom)
+  return {
+    x: (l.x0 + l.x1) / 2,
+    y: l.y,
+    size: [w, l.height],
+    fill: l.gen % 2 === 1 ? p.ink : 'transparent',
+    fillOpacity: l.gen % 2 === 1 ? 0.025 : 0,
+    stroke: p.muted,
+    strokeOpacity: focus.dimming ? 0.08 : 0.16,
+    lineWidth: 1,
+    lineDash: [4, 6],
+    pointerEvents: 'none',
+    zIndex: -20,
+    icon: false,
+    label: true,
+    labelText: l.label,
+    labelPlacement: 'center',
+    labelOffsetX: -w / 2 + 44,
+    labelOffsetY: 0,
+    labelTextAlign: 'center',
+    labelTextBaseline: 'middle',
+    labelFill: p.muted,
+    labelFillOpacity: focus.dimming ? 0.42 : 0.9,
+    labelFontFamily: p.sans,
+    labelFontWeight: 600,
+    labelFontSize: size,
+    labelLetterSpacing: 1.5,
     labelStroke: p.canvas,
     labelLineWidth: size / 3,
     labelLineJoin: 'round',

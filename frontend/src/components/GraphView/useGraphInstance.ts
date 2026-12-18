@@ -14,13 +14,16 @@ import { Graph, type IPointerEvent } from '@antv/g6'
 import type { GraphEdge, GraphNode } from '../../api'
 import type { FocusRequest, Scene, ZoomRequest } from './types'
 import { FOCUS, dollyTo, fitPadding } from './camera'
+import { rerouteGenealogyScene } from './genealogy'
 import { placeLabels } from './labels'
 import { routeEdges } from './routing'
 import { beginPerfPan, endPerfPan, installPerfWatch, perfLog, perfOn, perfTime, recordPerfMove, recordPerfPaint } from './perfLog'
 import {
   comboStyle,
+  laneStyle,
   ringStyle,
   twinStyle,
+  unionStyle,
   computeFocus,
   edgeStyle,
   nodeStyle,
@@ -146,6 +149,14 @@ export function useGraphInstance({
       const style = ringStyle(r, ctx, focus)
       changed(r.id, style, nodes, () => ({ id: r.id, style }))
     }
+    for (const l of sc.lanes ?? []) {
+      const style = laneStyle(l, ctx, focus)
+      changed(l.id, style, nodes, () => ({ id: l.id, style }))
+    }
+    for (const u of sc.unions ?? []) {
+      const style = unionStyle(u, ctx, focus)
+      changed(u.id, style, nodes, () => ({ id: u.id, style }))
+    }
     if (!nodes.length && !edges.length && !combos.length) return
     try {
       g.updateData({ nodes, edges, combos })
@@ -224,8 +235,10 @@ export function useGraphInstance({
       zoomRange: [0.08, 4],
       data: {
         nodes: [
-          // 档位环不在 scene.nodes 里，路由、避让、交互都不认它
+          // 世代泳道、档位环、虚拟结合节点都不在 scene.nodes 里，交互与避让不把它们当人物
+          ...(scene.lanes ?? []).map((l) => ({ id: l.id, type: 'rect', style: laneStyle(l, ctx, focus) })),
           ...scene.rings.map((r) => ({ id: r.id, style: ringStyle(r, ctx, focus) })),
+          ...(scene.unions ?? []).map((u) => ({ id: u.id, style: unionStyle(u, ctx, focus) })),
           ...scene.nodes.map((n) => ({
             id: n.id,
             combo: n.combo ?? null,
@@ -244,7 +257,7 @@ export function useGraphInstance({
         ],
         combos: scene.combos.map((c) => ({ id: c.id, style: comboStyle(c, ctx, focus) })),
       },
-      node: { type: 'circle' },
+      node: { type: (node) => node.type ?? 'circle' },
       combo: { type: 'rect' },
       behaviors: [
         // 拖画布不用 drag-canvas（它累加每个移动事件的位移，丢事件就少拖），见下方 pan
@@ -264,7 +277,8 @@ export function useGraphInstance({
                 n.x = x
                 n.y = y
               }
-              routeEdges(scene.nodes, scene.edges)
+              if (scene.genealogy) rerouteGenealogyScene(scene)
+              else routeEdges(scene.nodes, scene.edges)
               schedule(true)
             })
           },
@@ -390,7 +404,7 @@ export function useGraphInstance({
     })
     graph.on('edge:click', (evt: unknown) => {
       const e = edgeById.get(idOf(evt) ?? '')
-      if (!e) return
+      if (!e || e.nonInteractive) return
       cb.current.onSelectEdge?.(e.edge)
       cb.current.onSelectNode?.(null)
     })
@@ -450,14 +464,14 @@ export function useGraphInstance({
     })
     graph.on('edge:pointerenter', (evt: unknown) => {
       const e = edgeById.get(idOf(evt) ?? '')
-      if (!e || pointedNode) return
+      if (!e || e.nonInteractive || pointedNode) return
       pointedEdge = e.id
       cb.current.onHover?.({ kind: 'edge', edge: e.edge, ...local(evt) })
       highlight(null, e.id)
     })
     graph.on('edge:pointermove', (evt: unknown) => {
       const e = edgeById.get(idOf(evt) ?? '')
-      if (e && pointedEdge === e.id) cb.current.onHover?.({ kind: 'edge', edge: e.edge, ...local(evt) })
+      if (e && !e.nonInteractive && pointedEdge === e.id) cb.current.onHover?.({ kind: 'edge', edge: e.edge, ...local(evt) })
     })
     graph.on('edge:pointerleave', () => {
       pointedEdge = null

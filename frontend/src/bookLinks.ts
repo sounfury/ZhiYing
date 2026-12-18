@@ -1,5 +1,6 @@
-/** 示例书固定链接及人物、章节定位参数；与页面状态共用章节阅读序号。 */
-import { chapterFocusParams, type BookMeta } from './api.ts'
+/** 示例书固定链接及人物、章节、族谱视图定位参数；与页面状态共用章节阅读序号。 */
+import type { BookMeta } from './api'
+import { chapterFocusParams } from './chapterQuery'
 import type { ChapterFocusState } from './types.ts'
 
 export function readBookLink(search: string) {
@@ -14,11 +15,20 @@ export function readBookLink(search: string) {
     example: params.get('example') ?? '',
     book: params.get('book') ?? '',
     person: params.get('focus')?.trim() ?? '',
+    family: params.get('family') ?? '',
+    view: params.get('view') === 'genealogy' ? ('genealogy' as const) : ('' as const),
     chapterFocus,
   }
 }
 
-export function bookLink(base: string, book: Pick<BookMeta, 'book_id' | 'example_slug'>, chapterFocus: ChapterFocusState, person: string | null): string {
+export function bookLink(
+  base: string,
+  book: Pick<BookMeta, 'book_id' | 'example_slug'>,
+  chapterFocus: ChapterFocusState,
+  person: string | null,
+  view?: 'genealogy' | null,
+  family?: string | null,
+): string {
   let url: URL
   try {
     url = new URL(base)
@@ -33,6 +43,8 @@ export function bookLink(base: string, book: Pick<BookMeta, 'book_id' | 'example
       url.searchParams.set(k, v)
     }
   }
+  if (view === 'genealogy') url.searchParams.set('view', 'genealogy')
+  if (view === 'genealogy' && family) url.searchParams.set('family', family)
   if (person) url.searchParams.set('focus', person)
   return url.toString()
 }
