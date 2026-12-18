@@ -359,25 +359,28 @@ object EntityBlocking {
         for (rel in relations) {
             val match = if (rel.verdict == LocalVerdict.REFUTED) null else library.match(rel.term)
             if (match == null) continue
-            val p = byRef[rel.personRef] ?: continue
-            val o = byRef[rel.ofRef] ?: continue
-            val (source, target) = if (match.orientation == Orientation.REVERSED) o to p else p to o
+            val (source, target) = slotParticipants(byRef, rel, match.orientation) ?: continue
             when (match.type.id) {
                 SPOUSE_TYPE -> {
                     recordSlot(buckets, "spouse", source, target)
                     recordSlot(buckets, "spouse", target, source)
                 }
 
-                PARENT_TYPE -> {
-                    recordSlot(buckets, "parent:${source.gender.name}", source, target)
-                }
-
-                else -> {
-                    Unit
-                }
+                PARENT_TYPE -> recordSlot(buckets, "parent:${source.gender.name}", source, target)
             }
         }
         return buckets
+    }
+
+    /** 槽位两端均须在本批实体中，按称谓方向还原规范主语和宾语。 */
+    private fun slotParticipants(
+        byRef: Map<String, LocalEntity>,
+        relation: LocalRelation,
+        orientation: Orientation,
+    ): Pair<LocalEntity, LocalEntity>? {
+        val person = byRef[relation.personRef] ?: return null
+        val other = byRef[relation.ofRef] ?: return null
+        return if (orientation == Orientation.REVERSED) other to person else person to other
     }
 
     private fun recordSlot(
