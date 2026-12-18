@@ -215,7 +215,13 @@ object EntityPreFolder {
 
     private fun anchorNameFromSummary(lines: List<String>): String? {
         val first = lines.firstOrNull()?.let(::stripChapterPrefix) ?: return null
-        QUOTED_ANCHOR.find(first)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        QUOTED_ANCHOR
+            .find(first)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { return it }
         val arrowIdx = first.indexOf('→')
         val candidate = if (arrowIdx >= 0) first.substring(arrowIdx + 1) else first
         return candidate.trim().takeIf { it.isNotEmpty() }

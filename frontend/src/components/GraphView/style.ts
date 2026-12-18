@@ -12,6 +12,7 @@
  */
 import { EDGE_LABEL_FONT, nameFontSize, ringLabelFont } from './geometry'
 import type { LabelLayout } from './labels'
+import { graphLabel } from '../personUtils'
 import { edgeDirection } from '../../relationDirection'
 import { FACTION_SLOTS } from '../../factions'
 import type { Hardness, Scene, SceneCombo, SceneEdge, SceneNode, SceneRing, SceneTwin } from './types'
@@ -140,6 +141,7 @@ export function nodeStyle(n: SceneNode, ctx: StyleCtx, focus: Focus, labels: Lab
   const lit = focus.nodes.has(n.id)
   const dimmed = focus.dimming && !lit
   const name = labels.names.get(n.id)!
+  const display = graphLabel(n.node)
   const grow = name.fontSize / nameFontSize(imp)
   return {
     size: n.r * 2,
@@ -155,13 +157,13 @@ export function nodeStyle(n: SceneNode, ctx: StyleCtx, focus: Focus, labels: Lab
     cursor: 'pointer',
     zIndex: lit || selected ? 4 : 2,
     icon: n.r * ctx.zoom >= 6,
-    iconText: initialOf(n.node.name),
+    iconText: initialOf(display),
     iconFill: p.ink,
     iconFontFamily: p.serif,
     iconFontWeight: 700,
     iconFontSize: Math.round(8 + n.r * 0.25),
     label: name.visible,
-    labelText: n.node.name,
+    labelText: display,
     labelPlacement: name.placement,
     labelOffsetX: name.offsetX,
     labelOffsetY: name.offsetY,

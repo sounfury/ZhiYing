@@ -152,9 +152,11 @@ export function HoverCard({
 }
 
 function NodeTip({ node, singleChapter }: { node: GraphNode; singleChapter: boolean }) {
+  const common = node.common_name && node.common_name !== node.name ? node.common_name : null
   return (
     <>
       <b>{node.name}</b>
+      {common && <span className="meta">（常称 {common}）</span>}
       <span className="meta">
         {' '}
         · {IMPORTANCE_LABEL[node.importance] ?? node.importance} · 出场 {node.appearance_count} 章

@@ -22,6 +22,7 @@ import {
 import { refinePlacement, type PlacementNode } from '../../graphPlacement'
 import { routeEdges } from './routing'
 import { nameFontSize, textWidth } from './geometry'
+import { graphLabel } from '../personUtils'
 import type { GraphSlice, Hardness, Scene, SceneCombo, SceneEdge, SceneNode, SceneRing } from './types'
 
 // ── 关系强度 ──────────────────────────────────────────────
@@ -139,7 +140,7 @@ function tieRank(edgesByPair: Map<string, Hardness>, a: string, b: string): numb
 /** 布局时预留姓名足迹，避免排座后再靠隐藏姓名解决拥挤。 */
 function placementNode(n: GraphNode, egoId: string | null): PlacementNode {
   const fs = nameFontSize(n.importance)
-  return { id: n.person_id, radius: nodeRadius(n.importance, n.person_id === egoId), nameWidth: textWidth(n.name, fs), nameHeight: fs + 3, nameGap: 7 }
+  return { id: n.person_id, radius: nodeRadius(n.importance, n.person_id === egoId), nameWidth: textWidth(graphLabel(n), fs), nameHeight: fs + 3, nameGap: 7 }
 }
 
 /** 势力分区：环形初始座位 → 拓扑细化 → 按实际足迹装箱。 */

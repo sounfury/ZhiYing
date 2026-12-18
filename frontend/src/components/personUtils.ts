@@ -27,6 +27,11 @@ export function chapterShort(chapters: ChapterBrief[], index: number): string {
   return m ? m[1] : String(index + 1)
 }
 
+/** 图谱节点展示名：优先使用通过保护门禁的高频常用名，否则回退正式全名 */
+export function graphLabel(node: Pick<GraphNode, 'name' | 'common_name'>): string {
+  return node.common_name?.trim() || node.name
+}
+
 /** 人名的简称（「斯蒂芬·迪达勒斯」→「斯蒂芬」），用于按钮与小标题 */
 export function shortName(name: string): string {
   return name.split(/[·•・]/)[0] || name

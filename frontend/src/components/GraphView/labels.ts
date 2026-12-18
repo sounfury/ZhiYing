@@ -1,5 +1,6 @@
 /** 按当前缩放与交互态统一安排人物姓名和关系文字；放不下的文字由浮窗、详情承接。 */
 import { edgeShown, type Focus, type StyleCtx } from './style'
+import { graphLabel } from '../personUtils'
 import type { Scene, SceneNode } from './types'
 import { boxAt, EDGE_LABEL_FONT, nameFontSize, overlaps, pathHitsBox, pathPoint, ringLabelFont, textWidth, type Box } from './geometry'
 
@@ -30,7 +31,7 @@ export function placeLabels(scene: Scene, ctx: StyleCtx, focus: Focus): LabelLay
     names.set(n.id, label)
     if (!nameWanted(n, ctx, focus)) continue
     const weight = n.node.importance === 'main' || n.center ? 700 : 500
-    const width = textWidth(n.node.name, fontSize, ctx.palette.serif, weight)
+    const width = textWidth(graphLabel(n.node), fontSize, ctx.palette.serif, weight)
     const gap = 8 * grow
     // 正下、正上、两侧，再试四个斜角（上 / 下方位横向挪开）：星形中心的正方位常被线占满。
     const dx = n.r * 0.7 + width / 2, dy = n.r * 0.7 + gap + fontSize / 2

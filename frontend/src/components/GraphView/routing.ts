@@ -3,6 +3,7 @@
  * 姓名只是软障碍：小弯能让开就让，否则保持直线，由 labels.ts 把姓名挪到没线的一侧。
  */
 import type { SceneEdge, SceneNode } from './types'
+import { graphLabel } from '../personUtils'
 import { boxAt, distance, expand, nameFontSize, overlaps, pathHitsBox, pathLength, segmentHitsBox, segmentsCross, sharedLength, textWidth, type Box, type Point } from './geometry'
 
 import { sampleCurve } from './curveGeometry'
@@ -10,7 +11,7 @@ import { sampleCurve } from './curveGeometry'
 export function nodeObstacles(nodes: SceneNode[]): { owner: string; box: Box; name: boolean }[] {
   return nodes.flatMap((n) => [
     { owner: n.id, box: boxAt(n, n.r * 2 + 20, n.r * 2 + 20), name: false },
-    { owner: n.id, box: boxAt({ x: n.x, y: n.y + n.r + 3 + nameFontSize(n.node.importance) / 2 }, textWidth(n.node.name, nameFontSize(n.node.importance)) + 16, nameFontSize(n.node.importance) + 14), name: true },
+    { owner: n.id, box: boxAt({ x: n.x, y: n.y + n.r + 3 + nameFontSize(n.node.importance) / 2 }, textWidth(graphLabel(n.node), nameFontSize(n.node.importance)) + 16, nameFontSize(n.node.importance) + 14), name: true },
   ])
 }
 

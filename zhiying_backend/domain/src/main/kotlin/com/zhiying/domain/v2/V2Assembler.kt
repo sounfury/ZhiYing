@@ -4,8 +4,6 @@ package com.zhiying.domain.v2
 import com.zhiying.domain.affiliations.Affiliations
 import com.zhiying.domain.identity.Gender
 import com.zhiying.domain.identity.Importance
-import com.zhiying.domain.identity.NameBinding
-import com.zhiying.domain.identity.NameKind
 import com.zhiying.domain.identity.Person
 import com.zhiying.domain.identity.PersonId
 import com.zhiying.domain.library.BookId
@@ -78,14 +76,19 @@ object V2Assembler {
     ): Triple<List<Person>, Map<String, PersonId>, Map<PersonId, Set<ChapterId>>> {
         val candidates = groups.mapNotNull { toCandidate(it, entitiesByRef) }
         val assignedIds = assignPersonIds(candidates, previousPersons)
+        val drafts =
+            candidates.mapIndexed { idx, cand ->
+                PersonBindingDraft(assignedIds[idx], cand.group, cand.members, cand.formalKey)
+            }
+        val namesByPerson = V2BindingBuilder.buildAll(drafts)
         val persons = mutableListOf<Person>()
         val refToPerson = linkedMapOf<String, PersonId>()
         val appearances = linkedMapOf<PersonId, MutableSet<ChapterId>>()
         candidates.forEachIndexed { idx, cand ->
             val personId = assignedIds[idx]
-            val bindings = buildBindings(personId, cand.group, cand.members)
-            if (bindings.isEmpty()) return@forEachIndexed
-            persons += Person(personId, bindings, cand.profile, cand.gender)
+            val built = namesByPerson[personId]
+            if (built == null || built.bindings.isEmpty()) return@forEachIndexed
+            persons += Person(personId, built.bindings, cand.profile, cand.gender, commonName = built.commonName)
             val chapters = appearances.getOrPut(personId) { linkedSetOf() }
             for (m in cand.members) {
                 refToPerson[m.ref] = personId
@@ -150,7 +153,7 @@ object V2Assembler {
         val profile =
             group.profile?.takeIf { it.isNotBlank() }
                 ?: members.firstNotNullOfOrNull { it.role?.takeIf { r -> r.isNotBlank() } }
-        val contextOnly = contextOnlyNormalized(members)
+        val contextOnly = V2BindingBuilder.contextOnlyNormalized(members)
         val formal =
             group.formalName?.trim()?.takeIf { it.isNotEmpty() && EntityBlocking.normalize(it) !in contextOnly }
                 ?: members.firstNotNullOf { it.stableNames.firstOrNull()?.name }
@@ -318,88 +321,6 @@ object V2Assembler {
         val occ = toOccurrence(rel, key, verdict, note)
         val point = TimelinePoint(rel.chapterOrder, type.id.value, type.name, rel.term, rel.change, note, key.first, key.second)
         return SingleMapped(occ, PersonPair.of(source, target), type.hardness.strong, rel.chapterOrder, point)
-    }
-
-    private fun contextOnlyNormalized(members: List<LocalEntity>): Set<String> {
-        val stable = members.flatMap { it.stableNames }.mapTo(mutableSetOf()) { EntityBlocking.normalize(it.name) }
-        val context =
-            members
-                .flatMap { it.names }
-                .filter { it.kind == LocalNameKind.CONTEXT }
-                .mapTo(mutableSetOf()) { EntityBlocking.normalize(it.name) }
-        return context - stable
-    }
-
-    private fun buildBindings(
-        personId: PersonId,
-        group: ResolvedGroup,
-        members: List<LocalEntity>,
-    ): List<NameBinding> {
-        val result = mutableListOf<NameBinding>()
-        val seen = mutableSetOf<String>()
-        val firstChapter = members.first().chapterId
-        val contextOnly = contextOnlyNormalized(members)
-
-        fun add(
-            raw: String,
-            kind: NameKind,
-            chapterId: ChapterId,
-            basis: String,
-        ) {
-            val name = raw.trim()
-            if (name.isEmpty() || EntityBlocking.normalize(name) in contextOnly || !seen.add("$kind:$name")) return
-            result += NameBinding(name, personId, kind, chapterId, basis.ifBlank { "正文提及" })
-        }
-        addGroupFormal(group, members, firstChapter, ::add)
-        addMemberBindings(members, ::add)
-        group.aliases.forEach { add(it, NameKind.ALIAS, firstChapter, "阶段2归并别名") }
-        ensurePrimaryBinding(result, personId, members, firstChapter)
-        return result
-    }
-
-    private fun addGroupFormal(
-        group: ResolvedGroup,
-        members: List<LocalEntity>,
-        firstChapter: ChapterId,
-        add: (String, NameKind, ChapterId, String) -> Unit,
-    ) {
-        val formal = group.formalName?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        val src = members.firstOrNull { m -> m.stableNames.any { it.name.trim() == formal } }?.chapterId ?: firstChapter
-        val hasFormal = members.any { m -> m.names.any { it.kind == LocalNameKind.FORMAL && it.name.trim() == formal } }
-        add(formal, if (hasFormal) NameKind.FORMAL else NameKind.STABLE_APPELLATION, src, "阶段2归并")
-    }
-
-    private fun addMemberBindings(
-        members: List<LocalEntity>,
-        add: (String, NameKind, ChapterId, String) -> Unit,
-    ) {
-        for (m in members) {
-            val basis = m.role?.takeIf { it.isNotBlank() } ?: "第${m.chapterOrder}章提及"
-            for (n in m.stableNames) {
-                val kind =
-                    when (n.kind) {
-                        LocalNameKind.FORMAL -> NameKind.FORMAL
-                        LocalNameKind.ALIAS -> NameKind.ALIAS
-                        LocalNameKind.APPELLATION -> NameKind.STABLE_APPELLATION
-                        LocalNameKind.CONTEXT -> continue
-                    }
-                add(n.name, kind, m.chapterId, basis)
-            }
-        }
-    }
-
-    private fun ensurePrimaryBinding(
-        result: MutableList<NameBinding>,
-        personId: PersonId,
-        members: List<LocalEntity>,
-        firstChapter: ChapterId,
-    ) {
-        if (result.any { it.kind != NameKind.ALIAS }) return
-        val fallback =
-            result.firstOrNull()?.name
-                ?: members.firstNotNullOfOrNull { it.stableNames.firstOrNull()?.name }
-                ?: return
-        result.add(0, NameBinding(fallback.trim(), personId, NameKind.STABLE_APPELLATION, firstChapter, "正文稳定称呼"))
     }
 
     private fun registerBookTypes(

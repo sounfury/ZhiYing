@@ -19,16 +19,27 @@ data class Person(
     val profile: String? = null,
     val gender: Gender = Gender.UNKNOWN,
     val importance: Importance? = null,
+    val commonName: String? = null,
 ) {
     init {
         require(bindings.all { it.personId == id }) { "名称绑定必须指向本人物" }
         require(bindings.any { it.kind != NameKind.ALIAS }) { "人物至少要有正式名或稳定称呼" }
+        require(commonName == null || (commonName.isNotBlank() && commonName == commonName.trim())) {
+            "常用名不能为空，且须去除首尾空白"
+        }
     }
 
     /** 图上主显示名：有正式名时用最早成立的正式名，否则用稳定称呼；绝不编造姓名。 */
     val displayName: String
-        get() = (bindings.firstOrNull { it.kind == NameKind.FORMAL }
-            ?: bindings.first { it.kind == NameKind.STABLE_APPELLATION }).name
+        get() =
+            (
+                bindings.firstOrNull { it.kind == NameKind.FORMAL }
+                    ?: bindings.first { it.kind == NameKind.STABLE_APPELLATION }
+            ).name
+
+    /** 图谱画布优先展示名：通过保护门禁的高频常用名优先，否则回退正式展示名。 */
+    val graphName: String
+        get() = commonName ?: displayName
 
     /** 别名：展示名以外的全部已成立名称，去重并保持成立顺序。 */
     val aliases: List<String>

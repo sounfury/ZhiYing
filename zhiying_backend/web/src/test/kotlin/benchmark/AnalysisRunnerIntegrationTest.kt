@@ -15,12 +15,12 @@ import com.zhiying.application.graphquery.RevisionStore
 import com.zhiying.application.importbook.ImportBook
 import com.zhiying.application.library.BookAccess
 import com.zhiying.application.library.ShelfItems
-import com.zhiying.application.removal.BookRemoval
 import com.zhiying.application.llm.ModelCallBudget
 import com.zhiying.application.llm.ModelCallControl
 import com.zhiying.application.llm.ModelSettings
 import com.zhiying.application.llm.PromptDefinition
 import com.zhiying.application.llm.PromptSnapshot
+import com.zhiying.application.removal.BookRemoval
 import com.zhiying.application.settings.AppSettings
 import com.zhiying.application.v2.V2ChunkExtractor
 import com.zhiying.application.v2.V2ExtractOutcome
@@ -145,8 +145,13 @@ class AnalysisRunnerIntegrationTest {
                 val removal = ctx.getBean<BookRemoval>()
                 val examples = ctx.getBean<ExampleBooksController>()
 
-                val adminBook = importer.import("示例书.txt", sampleTxtBook(2), admin).overview.book.id
-                check(awaitTask(queries, runner, adminBook) { runner.startFull(adminBook, null, false, admin) }.status == TaskStatus.COMPLETED)
+                val adminBook =
+                    importer
+                        .import("示例书.txt", sampleTxtBook(2), admin)
+                        .overview.book.id
+                check(
+                    awaitTask(queries, runner, adminBook) { runner.startFull(adminBook, null, false, admin) }.status == TaskStatus.COMPLETED,
+                )
                 check(access.list(null).isEmpty())
 
                 val assigned = examples.assign(admin, adminBook.value, AssignExampleRequest("karamazov-demo"))

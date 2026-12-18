@@ -80,6 +80,7 @@ data class GraphNode(
     val partition: String?,
     val placementInferred: Boolean,
     val chapters: List<Int> = emptyList(),
+    val commonName: String? = null,
 )
 
 /** 被过滤的原因。 */
@@ -107,10 +108,16 @@ data class FilterReport(
 }
 
 /** 未进入图的关系记录数量：仅计数，内容不出现在图中。 */
-data class WithheldCounts(val undetermined: Int, val refuted: Int)
+data class WithheldCounts(
+    val undetermined: Int,
+    val refuted: Int,
+)
 
 /** 分析范围：本结果版本覆盖的章节及其阅读序号。 */
-data class AnalysisScope(val chapters: List<ChapterId>, val numbers: Map<ChapterId, Int>) {
+data class AnalysisScope(
+    val chapters: List<ChapterId>,
+    val numbers: Map<ChapterId, Int>,
+) {
     /** 章节的阅读序号（从 1 起）。 */
     fun numberOf(chapter: ChapterId): Int = numbers.getValue(chapter)
 }
@@ -142,7 +149,10 @@ data class PartitionBlock(
 )
 
 /** 人物落块结果。[inferred] 为 true 表示不是显式团体成员，而是邻居传播或阶段推断。 */
-data class Placement(val blockId: String, val inferred: Boolean)
+data class Placement(
+    val blockId: String,
+    val inferred: Boolean,
+)
 
 /** 当前图的分区方案；[degradedReason] 仅在 [PartitionMode.DEGRADED] 时说明降级原因。 */
 data class PartitionPlan(
@@ -168,7 +178,11 @@ data class GraphView(
 ) {
     companion object {
         /** 空图：该书尚无已发布的结果版本时使用，[revision] 为空。 */
-        fun empty(bookId: BookId, minAppearance: Int, focus: PersonId?) = GraphView(
+        fun empty(
+            bookId: BookId,
+            minAppearance: Int,
+            focus: PersonId?,
+        ) = GraphView(
             bookId = bookId,
             revision = null,
             scope = AnalysisScope(emptyList(), emptyMap()),

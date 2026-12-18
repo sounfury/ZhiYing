@@ -65,9 +65,10 @@ object GraphProjection {
                 shown.flatMapTo(visible.filterTo(mutableSetOf()) { it == query.focus }) { listOf(it.from, it.to) }
             }
         // 4. 软标签折叠
-        val timelines = revision.timelines.associate { arc ->
-            unordered(arc.personA to arc.personB) to arc.points.filter { it.chapterOrder in clipRange }
-        }
+        val timelines =
+            revision.timelines.associate { arc ->
+                unordered(arc.personA to arc.personB) to arc.points.filter { it.chapterOrder in clipRange }
+            }
         val focusChapter = query.chapterFocus?.takeIf { it.mode == ChapterMode.SINGLE }?.to
         val edges = buildEdges(shown, timelines, focusChapter)
         // 5. 势力分区
@@ -263,6 +264,7 @@ object GraphProjection {
                     .filter { it.value in blockIds },
             partition = placement?.blockId,
             placementInferred = placement?.inferred ?: false,
+            commonName = person.commonName,
         )
     }
 

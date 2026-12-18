@@ -20,15 +20,155 @@ object EntityBlocking {
     private val PARENT_TYPE = RelationTypeId("parent_of")
     private val GENERIC_APPELLATIONS =
         setOf(
-            "先生", "夫人", "太太", "小姐", "女士", "老爷", "少爷", "少奶奶", "老太太", "老先生", "老头", "老头子", "老人", "老妇", "老太婆",
-            "青年", "少年", "姑娘", "女孩", "男孩", "女人", "男人", "孩子", "婴儿", "父亲", "母亲", "爸爸", "妈妈", "儿子", "女儿", "哥哥", "弟弟",
-            "姐姐", "妹妹", "兄长", "妻子", "丈夫", "配偶", "未婚妻", "未婚夫", "祖父", "祖母", "爷爷", "奶奶", "叔叔", "伯父", "舅舅", "姑姑", "姨妈",
-            "外甥", "侄子", "岳父", "岳母", "女婿", "儿媳", "亲戚", "神父", "神甫", "长老", "修士", "修道士", "修士长", "修道院长", "院长", "主教",
-            "司祭", "教士", "僧侣", "上帝", "基督", "耶稣", "魔鬼", "圣母", "大夫", "医生", "律师", "辩护人", "检察官", "法官", "预审官", "审判长",
-            "警官", "警察", "局长", "省长", "县长", "市长", "官吏", "公务员", "书吏", "秘书", "上尉", "中校", "上校", "少校", "将军", "中尉", "少尉",
-            "军官", "士兵", "卫兵", "主人", "女主人", "仆人", "男仆", "女仆", "佣人", "管家", "老仆", "车夫", "马夫", "门房", "厨子", "厨娘", "厨师",
-            "保姆", "奶妈", "房东", "女房东", "老板", "老板娘", "掌柜", "伙计", "侍者", "店主", "商人", "地主", "农民", "农夫", "庄稼汉", "工人",
-            "乞丐", "犯人", "证人", "客人", "陌生人", "邻居", "朋友", "熟人", "同学", "同事", "老师", "学生", "教师", "家庭教师", "师父", "师傅", "徒弟", "弟子",
+            "先生",
+            "夫人",
+            "太太",
+            "小姐",
+            "女士",
+            "老爷",
+            "少爷",
+            "少奶奶",
+            "老太太",
+            "老先生",
+            "老头",
+            "老头子",
+            "老人",
+            "老妇",
+            "老太婆",
+            "青年",
+            "少年",
+            "姑娘",
+            "女孩",
+            "男孩",
+            "女人",
+            "男人",
+            "孩子",
+            "婴儿",
+            "父亲",
+            "母亲",
+            "爸爸",
+            "妈妈",
+            "儿子",
+            "女儿",
+            "哥哥",
+            "弟弟",
+            "姐姐",
+            "妹妹",
+            "兄长",
+            "妻子",
+            "丈夫",
+            "配偶",
+            "未婚妻",
+            "未婚夫",
+            "祖父",
+            "祖母",
+            "爷爷",
+            "奶奶",
+            "叔叔",
+            "伯父",
+            "舅舅",
+            "姑姑",
+            "姨妈",
+            "外甥",
+            "侄子",
+            "岳父",
+            "岳母",
+            "女婿",
+            "儿媳",
+            "亲戚",
+            "神父",
+            "神甫",
+            "长老",
+            "修士",
+            "修道士",
+            "修士长",
+            "修道院长",
+            "院长",
+            "主教",
+            "司祭",
+            "教士",
+            "僧侣",
+            "上帝",
+            "基督",
+            "耶稣",
+            "魔鬼",
+            "圣母",
+            "大夫",
+            "医生",
+            "律师",
+            "辩护人",
+            "检察官",
+            "法官",
+            "预审官",
+            "审判长",
+            "警官",
+            "警察",
+            "局长",
+            "省长",
+            "县长",
+            "市长",
+            "官吏",
+            "公务员",
+            "书吏",
+            "秘书",
+            "上尉",
+            "中校",
+            "上校",
+            "少校",
+            "将军",
+            "中尉",
+            "少尉",
+            "军官",
+            "士兵",
+            "卫兵",
+            "主人",
+            "女主人",
+            "仆人",
+            "男仆",
+            "女仆",
+            "佣人",
+            "管家",
+            "老仆",
+            "车夫",
+            "马夫",
+            "门房",
+            "厨子",
+            "厨娘",
+            "厨师",
+            "保姆",
+            "奶妈",
+            "房东",
+            "女房东",
+            "老板",
+            "老板娘",
+            "掌柜",
+            "伙计",
+            "侍者",
+            "店主",
+            "商人",
+            "地主",
+            "农民",
+            "农夫",
+            "庄稼汉",
+            "工人",
+            "乞丐",
+            "犯人",
+            "证人",
+            "客人",
+            "陌生人",
+            "邻居",
+            "朋友",
+            "熟人",
+            "同学",
+            "同事",
+            "老师",
+            "学生",
+            "教师",
+            "家庭教师",
+            "师父",
+            "师傅",
+            "徒弟",
+            "弟子",
         )
 
     /** 规范化姓名字符串，用于字面与包含召回。 */
@@ -48,7 +188,12 @@ object EntityBlocking {
         val refs = entities.map { it.ref }
         val uf = UnionFind(refs)
         val reasons = linkedMapOf<String, MutableSet<String>>()
-        fun link(a: String, b: String, reason: String) {
+
+        fun link(
+            a: String,
+            b: String,
+            reason: String,
+        ) {
             if (a == b) return
             uf.union(a, b)
             reasons.getOrPut(a) { linkedSetOf() } += reason
@@ -77,18 +222,30 @@ object EntityBlocking {
         if (chunkIds.size != chunkIds.toSet().size) return false
         val knownGenders = members.map { it.gender }.filterTo(mutableSetOf()) { it != Gender.UNKNOWN }
         if (knownGenders.size > 1) return false
-        val formals = members.mapNotNull { e -> e.names.firstOrNull { it.kind == LocalNameKind.FORMAL }?.name?.let(::normalize) }
+        val formals =
+            members.mapNotNull { e ->
+                e.names
+                    .firstOrNull { it.kind == LocalNameKind.FORMAL }
+                    ?.name
+                    ?.let(::normalize)
+            }
         if (formals.size != members.size || formals.toSet().size != 1) return false
         val allStable = members.flatMap { it.stableNames }.map { normalize(it.name) }.toSet()
         return allStable.size == 1
     }
 
-    private fun linkByNames(entities: List<LocalEntity>, link: (String, String, String) -> Unit) {
+    private fun linkByNames(
+        entities: List<LocalEntity>,
+        link: (String, String, String) -> Unit,
+    ) {
         linkExactNames(entities, link)
         linkContainedNames(entities, link)
     }
 
-    private fun linkExactNames(entities: List<LocalEntity>, link: (String, String, String) -> Unit) {
+    private fun linkExactNames(
+        entities: List<LocalEntity>,
+        link: (String, String, String) -> Unit,
+    ) {
         val byExact = linkedMapOf<String, MutableList<LocalEntity>>()
         for (e in entities) {
             exactBlockingNames(e).forEach { (_, norm) ->
@@ -100,11 +257,15 @@ object EntityBlocking {
         }
     }
 
-    private fun linkContainedNames(entities: List<LocalEntity>, link: (String, String, String) -> Unit) {
-        val indexed = entities.mapNotNull { e ->
-            val names = formalAliasNames(e).filter { it.second.length >= 2 }
-            if (names.isEmpty()) null else e to names
-        }
+    private fun linkContainedNames(
+        entities: List<LocalEntity>,
+        link: (String, String, String) -> Unit,
+    ) {
+        val indexed =
+            entities.mapNotNull { e ->
+                val names = formalAliasNames(e).filter { it.second.length >= 2 }
+                if (names.isEmpty()) null else e to names
+            }
         for (i in indexed.indices) {
             val (a, namesA) = indexed[i]
             for (j in i + 1 until indexed.size) {
@@ -166,10 +327,12 @@ object EntityBlocking {
             .distinctBy { it.second }
             .toList()
 
-    private fun isGenericName(norm: String): Boolean = norm in GENERIC_APPELLATIONS || '的' in norm
+    internal fun isGenericName(norm: String): Boolean = norm in GENERIC_APPELLATIONS || '的' in norm
 
-    private fun genderConflict(a: LocalEntity, b: LocalEntity): Boolean =
-        a.gender != Gender.UNKNOWN && b.gender != Gender.UNKNOWN && a.gender != b.gender
+    private fun genderConflict(
+        a: LocalEntity,
+        b: LocalEntity,
+    ): Boolean = a.gender != Gender.UNKNOWN && b.gender != Gender.UNKNOWN && a.gender != b.gender
 
     /** 无正式名或仅称谓的实体，仅在近唯一硬关系槽位（配偶、按性别区分的父母）上与同类实体连边。 */
     private fun linkByRelationalSlots(
@@ -204,10 +367,14 @@ object EntityBlocking {
                     recordSlot(buckets, "spouse", source, target)
                     recordSlot(buckets, "spouse", target, source)
                 }
+
                 PARENT_TYPE -> {
                     recordSlot(buckets, "parent:${source.gender.name}", source, target)
                 }
-                else -> Unit
+
+                else -> {
+                    Unit
+                }
             }
         }
         return buckets
@@ -225,7 +392,9 @@ object EntityBlocking {
     }
 }
 
-private class UnionFind(keys: List<String>) {
+private class UnionFind(
+    keys: List<String>,
+) {
     private val parent = keys.associateWithTo(linkedMapOf()) { it }
 
     fun find(x: String): String {
@@ -240,7 +409,10 @@ private class UnionFind(keys: List<String>) {
         return root
     }
 
-    fun union(a: String, b: String) {
+    fun union(
+        a: String,
+        b: String,
+    ) {
         val ra = find(a)
         val rb = find(b)
         if (ra != rb) parent[rb] = ra

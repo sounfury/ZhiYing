@@ -15,6 +15,7 @@ import { factionSlot } from '../../factions'
 import { edgeDirection } from '../../relationDirection'
 import { EDGE_LABEL_FONT, nameFontSize, pathPoint } from './geometry'
 import { placeLabels } from './labels'
+import { graphLabel } from '../personUtils'
 import { computeFocus, type Palette, type StyleCtx } from './style'
 import type { Hardness, Scene, SceneNode } from './types'
 
@@ -136,7 +137,7 @@ export async function renderGraphPng(
   for (const v of nodes) {
     const { size, weight } = nameOf(v.n)
     measure.font = font(weight, size, p.serif)
-    const half = Math.max(v.r + 1.5, measure.measureText(v.n.node.name).width / 2 + 2)
+    const half = Math.max(v.r + 1.5, measure.measureText(graphLabel(v.n.node)).width / 2 + 2)
     nodeBox.set(v.n.id, { x0: v.x - half, y0: v.y - v.r - 1.5, x1: v.x + half, y1: v.y + v.r + 3 + size * 1.3 })
   }
   const comboRects = new Map<string, Rect>()
@@ -430,13 +431,13 @@ function drawGraph(
     ctx.font = font(700, Math.round(8 + v.r * 0.25), p.serif)
     ctx.textBaseline = 'middle'
     ctx.fillStyle = p.ink
-    ctx.fillText(initialOf(v.n.node.name), v.x, v.y)
+    ctx.fillText(initialOf(graphLabel(v.n.node)), v.x, v.y)
   }
   ctx.textBaseline = 'top'
   for (const v of byId.values()) {
     const main = v.n.node.importance === 'main' || v.n.center
     ctx.font = font(main ? 700 : 500, nameFontSize(v.n.node.importance), p.serif)
-    haloText(ctx, v.n.node.name, v.x, v.y + v.r + 3, p.ink, p.canvas)
+    haloText(ctx, graphLabel(v.n.node), v.x, v.y + v.r + 3, p.ink, p.canvas)
   }
 }
 

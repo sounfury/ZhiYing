@@ -424,7 +424,11 @@ class V2LongNovelAndEdgeCasesTest {
                 ChunkObservation("w$i#1", chId, i, listOf(e), emptyList(), emptyList(), "茶馆")
             }
         val wangBlocking = EntityBlocking.cluster(wangObs)
-        check(wangBlocking.ambiguous.size == 1 && wangBlocking.ambiguous.single().entities.size == 3)
+        check(
+            wangBlocking.ambiguous.size == 1 && wangBlocking.ambiguous
+                .single()
+                .entities.size == 3,
+        )
 
         // 4. P1 回归：18 稳定 + 1 纯语境，以及满片（2 稳定 + 2 纯语境，上限 2）均不得产生全纯语境孤片
         val eighteenStable =
@@ -707,4 +711,145 @@ class V2LongNovelAndEdgeCasesTest {
                 return FactionResult(Affiliations(listOf(AffiliationGroup(gid, "长篇同盟", ev)), members), ModelCallStats(requests = 1))
             }
         }
+
+    @Test
+    fun `别名按全书频次优先排序并过滤跨人单块错标噪声，同时保留独特低频别名`() {
+        val entities = mutableListOf<LocalEntity>()
+        val aRefs = linkedSetOf<String>()
+        val bRefs = linkedSetOf<String>()
+        // 人物 A（共 16 块）：第 1 章出现罕见别名与同姓，第 2..16 章高频出现「小辽」，第 10 章单块错标为人物 B 的主导称呼，第 12 章有独特低频别名「目击者」
+        for (ord in 1..16) {
+            val cid = ChapterId("ch-$ord")
+            val ref = "ch-$ord#1:a"
+            val names =
+                when (ord) {
+                    1 -> {
+                        listOf(
+                            LocalName("全名甲·卡拉", LocalNameKind.FORMAL),
+                            LocalName("早现罕见名", LocalNameKind.ALIAS),
+                            LocalName("卡拉", LocalNameKind.ALIAS),
+                            LocalName("老头儿", LocalNameKind.APPELLATION),
+                        )
+                    }
+
+                    10 -> {
+                        listOf(LocalName("小辽", LocalNameKind.FORMAL), LocalName("乙的常用名", LocalNameKind.ALIAS))
+                    }
+
+                    12 -> {
+                        listOf(LocalName("小辽", LocalNameKind.FORMAL), LocalName("目击者", LocalNameKind.ALIAS))
+                    }
+
+                    else -> {
+                        listOf(LocalName("小辽", LocalNameKind.FORMAL), LocalName("老头儿", LocalNameKind.APPELLATION))
+                    }
+                }
+            entities += LocalEntity(ref, "a", cid, ord, names, Gender.MALE, "人物甲")
+            aRefs += ref
+        }
+        // 人物 B（共 10 块）：主导称呼为「乙的常用名」与共享姓氏「卡拉」
+        for (ord in 1..10) {
+            val cid = ChapterId("ch-$ord")
+            val ref = "ch-$ord#1:b"
+            val names =
+                listOf(
+                    LocalName("全名乙·卡拉", LocalNameKind.FORMAL),
+                    LocalName("乙的常用名", LocalNameKind.FORMAL),
+                )
+            entities += LocalEntity(ref, "b", cid, ord, names, Gender.MALE, "人物乙")
+            bRefs += ref
+        }
+        val groups =
+            listOf(
+                ResolvedGroup(aRefs, "全名甲·卡拉", emptyList(), Gender.MALE, "人物甲简介"),
+                ResolvedGroup(bRefs, "全名乙·卡拉", emptyList(), Gender.MALE, "人物乙简介"),
+            )
+        val (persons, _, _) = V2Assembler.buildPersons(groups, entities.associateBy { it.ref })
+        val personA = persons.first { it.displayName == "全名甲·卡拉" }
+        check(personA.aliases.first() == "小辽") { "高频称呼应排在别名首位，实际：${personA.aliases}" }
+        check("乙的常用名" !in personA.aliases) { "被他人主导的单块错标称呼应被过滤，实际：${personA.aliases}" }
+        check("目击者" in personA.aliases) { "未被他人主导的真实低频别名应保留，实际：${personA.aliases}" }
+        check(personA.aliases.indexOf("早现罕见名") < personA.aliases.indexOf("老头儿")) {
+            "泛称应排在个人称呼之后，实际：${personA.aliases}"
+        }
+        check(personA.aliases.indexOf("早现罕见名") < personA.aliases.indexOf("卡拉")) {
+            "多人共享姓氏应排在个人称呼之后，实际：${personA.aliases}"
+        }
+        check(personA.commonName == "小辽" && personA.graphName == "小辽") {
+            "长全名应经保护门禁选出高频常用名「小辽」，实际：${personA.commonName}"
+        }
+    }
+
+    @Test
+    fun `图上常用名五道保护门禁：拦截贬称纯别名、短正式名、共享姓氏与跨人撞名`() {
+        val entities = mutableListOf<LocalEntity>()
+
+        fun addMany(
+            prefix: String,
+            count: Int,
+            names: (Int) -> List<LocalName>,
+        ): Set<String> =
+            (1..count).mapTo(linkedSetOf()) { ord ->
+                val ref = "ch-$ord#1:$prefix"
+                entities += LocalEntity(ref, prefix, ChapterId("ch-$ord"), ord, names(ord), Gender.FEMALE, prefix)
+                ref
+            }
+
+        // 1. 纯 ALIAS 贬称（formalCount == 0）不能取代正式名
+        val derogatoryRefs =
+            addMany("derog", 6) { ord ->
+                if (ord == 1) {
+                    listOf(LocalName("索菲亚·伊万诺夫娜", LocalNameKind.FORMAL), LocalName("鬼号婆娘", LocalNameKind.ALIAS))
+                } else {
+                    listOf(LocalName("鬼号婆娘", LocalNameKind.ALIAS))
+                }
+            }
+        // 2. 中文短正式名（<= 4 字）不缩成小名
+        val shortChineseRefs =
+            addMany("shortCn", 6) { ord ->
+                if (ord == 1) {
+                    listOf(LocalName("贾宝玉", LocalNameKind.FORMAL), LocalName("宝玉", LocalNameKind.FORMAL))
+                } else {
+                    listOf(LocalName("宝玉", LocalNameKind.FORMAL))
+                }
+            }
+        // 3. 跨人撞名自动回退：两人各自候选都指向「斯涅吉辽夫」时，长名者回退正式名
+        val collideLongRefs =
+            addMany("colLong", 6) { ord ->
+                if (ord == 1) {
+                    listOf(LocalName("尼古拉·伊里奇·斯涅吉辽夫", LocalNameKind.FORMAL), LocalName("斯涅吉辽夫", LocalNameKind.FORMAL))
+                } else {
+                    listOf(LocalName("斯涅吉辽夫", LocalNameKind.FORMAL))
+                }
+            }
+        val collideOtherRefs =
+            addMany("colOther", 2) {
+                listOf(LocalName("斯涅吉辽夫", LocalNameKind.FORMAL))
+            }
+        // 4. 正常长译名 + 显著高频 FORMAL 常用名：通过全部门禁
+        val passRefs =
+            addMany("pass", 6) { ord ->
+                if (ord == 1) {
+                    listOf(LocalName("阿列克塞·费奥多罗维奇·卡拉马佐夫", LocalNameKind.FORMAL), LocalName("阿辽沙", LocalNameKind.FORMAL))
+                } else {
+                    listOf(LocalName("阿辽沙", LocalNameKind.FORMAL))
+                }
+            }
+
+        val groups =
+            listOf(
+                ResolvedGroup(derogatoryRefs, "索菲亚·伊万诺夫娜", emptyList(), Gender.FEMALE, "贬称拦截"),
+                ResolvedGroup(shortChineseRefs, "贾宝玉", emptyList(), Gender.MALE, "短名保护"),
+                ResolvedGroup(collideLongRefs, "尼古拉·伊里奇·斯涅吉辽夫", emptyList(), Gender.MALE, "撞名长者"),
+                ResolvedGroup(collideOtherRefs, "斯涅吉辽夫", emptyList(), Gender.MALE, "撞名另一人"),
+                ResolvedGroup(passRefs, "阿列克塞·费奥多罗维奇·卡拉马佐夫", emptyList(), Gender.MALE, "合规常用名"),
+            )
+        val (persons, _, _) = V2Assembler.buildPersons(groups, entities.associateBy { it.ref })
+        val byDisplay = persons.associateBy { it.displayName }
+
+        check(byDisplay.getValue("索菲亚·伊万诺夫娜").commonName == null) { "纯 ALIAS 贬称不应替换正式名" }
+        check(byDisplay.getValue("贾宝玉").commonName == null) { "<=4 字短正式名不应被替换" }
+        check(byDisplay.getValue("尼古拉·伊里奇·斯涅吉辽夫").commonName == null) { "跨人撞名应自动回退正式名" }
+        check(byDisplay.getValue("阿列克塞·费奥多罗维奇·卡拉马佐夫").commonName == "阿辽沙") { "合规高频常用名应生效" }
+    }
 }

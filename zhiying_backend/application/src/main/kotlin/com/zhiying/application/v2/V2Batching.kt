@@ -217,7 +217,8 @@ internal object V2Batching {
     ): Boolean {
         val currentPartition = slices.map { c -> c.entities.mapTo(mutableSetOf()) { it.ref } }.toSet()
         val nextOrdered = EntityPreFolder.sortForSlicing(currentEntities, currentSummary, reverseName = (round + 1) % 2 == 0)
-        val nextPartition = EntityPreFolder.buildBalancedSlices(nextOrdered, maxEntities).map { s -> s.mapTo(mutableSetOf()) { it.ref } }.toSet()
+        val nextPartition =
+            EntityPreFolder.buildBalancedSlices(nextOrdered, maxEntities).map { s -> s.mapTo(mutableSetOf()) { it.ref } }.toSet()
         return currentPartition == nextPartition
     }
 

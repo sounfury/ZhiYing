@@ -71,6 +71,7 @@ internal data class PersonRecord(
     val profile: String?,
     val gender: String,
     val importance: String?,
+    val commonName: String? = null,
 )
 
 internal data class TypeRecord(
@@ -249,6 +250,7 @@ private fun Person.toRecord() =
         profile,
         gender.name,
         importance?.name,
+        commonName,
     )
 
 private fun PersonRecord.toDomain(): Person {
@@ -259,6 +261,7 @@ private fun PersonRecord.toDomain(): Person {
         profile,
         Gender.valueOf(gender),
         importance?.let { Importance.valueOf(it) },
+        commonName,
     )
 }
 

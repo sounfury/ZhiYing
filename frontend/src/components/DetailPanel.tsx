@@ -28,6 +28,7 @@ import {
   HARDNESS_ORDER,
   byAppearance,
   chapterShort,
+  graphLabel,
   hardnessOf,
   nodeColor,
   shortName,
@@ -207,6 +208,38 @@ type RelItem = {
   other: GraphNode | undefined
 }
 
+const DEFAULT_VISIBLE_ALIASES = 4
+
+function AliasChips({ personId, name, aliases }: { personId: string; name: string; aliases: string[] }) {
+  const [expandedFor, setExpandedFor] = useState<string | null>(null)
+  const items = useMemo(
+    () => [...new Set(aliases.map((a) => a.trim()).filter((a) => a && a !== name))],
+    [aliases, name],
+  )
+  const expanded = expandedFor === personId
+  const visible = expanded ? items : items.slice(0, DEFAULT_VISIBLE_ALIASES)
+  const hidden = items.length - visible.length
+  return (
+    <>
+      {visible.map((alias) => (
+        <span key={alias} className="chip">
+          又称 {alias}
+        </span>
+      ))}
+      {items.length > DEFAULT_VISIBLE_ALIASES && (
+        <button
+          type="button"
+          className="chip as-btn"
+          aria-expanded={expanded}
+          onClick={() => setExpandedFor(expanded ? null : personId)}
+        >
+          {expanded ? '收起别名' : `+${hidden} 个别名`}
+        </button>
+      )}
+    </>
+  )
+}
+
 function PersonCard({
   node,
   graph,
@@ -223,7 +256,8 @@ function PersonCard({
   const [openRel, setOpenRel] = useState<string | null>(null)
   const focus = graph?.chapter_focus ?? null
   const singleChapter = focus?.mode === 'single' ? focus.to : null
-  const short = shortName(node.name)
+  const displayLabel = graphLabel(node)
+  const short = node.common_name?.trim() || shortName(node.name)
   const color = nodeColor(graph, node)
   // 所属势力：主势力排最前，其余按图上的势力顺序
   const factions = (graph?.factions ?? [])
@@ -255,13 +289,12 @@ function PersonCard({
   const chips: { text: string; key?: boolean }[] = []
   if (IMPORTANCE_LABEL[node.importance]) chips.push({ text: IMPORTANCE_LABEL[node.importance], key: true })
   if (node.gender === 'male' || node.gender === 'female') chips.push({ text: GENDER_LABEL[node.gender] })
-  for (const alias of node.aliases.filter((a) => a !== node.name).slice(0, 3)) chips.push({ text: `又称 ${alias}` })
 
   return (
     <div className="detail-panel">
       <div className="card">
         <div className="who">
-          <Avatar name={node.name} color={color} />
+          <Avatar name={displayLabel} color={color} />
           <div className="who-text">
             <h2>{node.name}</h2>
             <FeedbackButton target={{ targetKind: 'PERSON', targetRef: node.person_id, targetLabel: node.name }} />
@@ -271,6 +304,7 @@ function PersonCard({
                   {c.text}
                 </span>
               ))}
+              <AliasChips personId={node.person_id} name={node.name} aliases={node.aliases} />
             </div>
           </div>
         </div>

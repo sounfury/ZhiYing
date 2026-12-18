@@ -96,6 +96,8 @@ export type GraphEdge = {
 export type GraphNode = {
   person_id: string
   name: string
+  /** 图谱画布优先展示的高频常用名（通过后端保护门禁）；缺省时回退 name */
+  common_name?: string | null
   aliases: string[]
   gender: string
   importance: string

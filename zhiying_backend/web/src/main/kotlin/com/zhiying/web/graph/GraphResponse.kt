@@ -161,6 +161,7 @@ data class NodeResponse(
     @JsonProperty("primary_faction_id") val primaryFactionId: String?,
     @JsonProperty("faction_inferred") val factionInferred: Boolean,
     @JsonProperty("chapter_ids") val chapterIds: List<Int>,
+    @JsonProperty("common_name") val commonName: String? = null,
 ) {
     companion object {
         /** 由节点转换；重要度按前端约定映射为 main / supporting / minor，出场章节为阅读序号。 */
@@ -177,6 +178,7 @@ data class NodeResponse(
                 n.partition,
                 n.placementInferred,
                 n.chapters,
+                n.commonName,
             )
     }
 }
