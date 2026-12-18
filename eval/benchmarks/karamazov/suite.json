@@ -1,0 +1,116 @@
+{
+  "schema_version": "2.0",
+  "book": "卡拉马佐夫兄弟",
+  "author": "陀思妥耶夫斯基",
+  "source_epub": "../../../test-books/卡拉马佐夫兄弟 (陀思妥耶夫斯基) (z-library.sk, 1lib.sk, z-lib.sk).epub",
+  "chapters": 96,
+  "cast": [
+    {
+      "name": "费奥多尔·巴甫洛维奇",
+      "aliases": [
+        "费奥多尔·巴甫洛维奇·卡拉马佐夫",
+        "老卡拉马佐夫",
+        "费奥多尔·卡拉马佐夫",
+        "费奥多尔"
+      ],
+      "importance": "main"
+    },
+    {
+      "name": "德米特里",
+      "aliases": [
+        "德米特里·费奥多罗维奇",
+        "米嘉"
+      ],
+      "importance": "main"
+    },
+    {
+      "name": "伊万",
+      "aliases": [
+        "伊万·费奥多罗维奇",
+        "目击者"
+      ],
+      "importance": "main"
+    },
+    {
+      "name": "阿列克塞",
+      "aliases": [
+        "阿列克塞·费奥多罗维奇·卡拉马佐夫",
+        "阿列克塞·费奥多罗维奇",
+        "阿辽沙",
+        "阿辽什卡",
+        "小阿列克塞"
+      ],
+      "importance": "main"
+    },
+    {
+      "name": "阿黛拉伊达",
+      "aliases": [
+        "阿黛拉伊达·伊万诺夫娜·米乌索娃",
+        "阿黛拉伊达·伊万诺夫娜",
+        "原配夫人"
+      ],
+      "importance": "supporting"
+    },
+    {
+      "name": "索菲娅",
+      "aliases": [
+        "索菲娅·伊万诺夫娜",
+        "第二个妻子",
+        "第二位太太",
+        "续弦夫人",
+        "鬼号婆娘"
+      ],
+      "importance": "supporting"
+    },
+    {
+      "name": "格里果利",
+      "aliases": [
+        "仆人格里果利"
+      ],
+      "importance": "supporting"
+    },
+    {
+      "name": "彼得·亚历山德罗维奇·米乌索夫",
+      "aliases": [
+        "彼得·亚历山德罗维奇",
+        "堂舅"
+      ],
+      "importance": "supporting"
+    },
+    {
+      "name": "米嘉的外公",
+      "aliases": [
+        "米乌索夫先生",
+        "阿黛拉伊达·伊万诺夫娜的父亲"
+      ],
+      "importance": "minor"
+    },
+    {
+      "name": "米嘉的外婆",
+      "aliases": [],
+      "importance": "minor"
+    },
+    {
+      "name": "沃洛霍夫将军的遗孀",
+      "aliases": [
+        "将军夫人"
+      ],
+      "importance": "supporting"
+    },
+    {
+      "name": "叶菲姆·彼得罗维奇·波列诺夫",
+      "aliases": [
+        "叶菲姆·彼得罗维奇",
+        "波列诺夫"
+      ],
+      "importance": "supporting"
+    },
+    {
+      "name": "佐西马",
+      "aliases": [
+        "佐西马长老"
+      ],
+      "importance": "supporting"
+    }
+  ]
+}

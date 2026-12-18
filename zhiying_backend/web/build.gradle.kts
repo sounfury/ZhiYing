@@ -20,9 +20,25 @@ dependencies {
     implementation(libs.spring.boot.starter.webmvc)
     implementation(libs.jackson.module.kotlin)
     implementation(libs.kotlin.reflect)
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+tasks.test {
+    useJUnitPlatform()
+    workingDir = rootDir
 }
 
 tasks.bootRun {
     // 从工程根目录启动，才能读取根目录下的 .env
     workingDir = rootDir
+}
+
+// V2 三阶段独立基准，使用临时书库。
+tasks.register<JavaExec>("v2Benchmark") {
+    group = "verification"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("benchmark.V2Benchmark")
+    workingDir = rootDir
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
 }

@@ -1,0 +1,246 @@
+{
+  "schema_version": "2.0",
+  "chapter": 1,
+  "title": "一 费奥多尔·巴甫洛维奇·卡拉马佐夫",
+  "required_relations": [
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "阿黛拉伊达",
+      "label": "原配夫妻",
+      "types": [
+        "spouse_of",
+        "ex_spouse_of"
+      ],
+      "keywords": [],
+      "evidence": [
+        {
+          "quote": "费奥多尔·巴甫洛维奇的前妻"
+        },
+        {
+          "quote": "阿黛拉伊达·伊万诺夫娜在私奔之后"
+        }
+      ]
+    },
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "德米特里",
+      "label": "父子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "费奥多尔·巴甫洛维奇",
+      "evidence": [
+        {
+          "quote": "他结过两次婚，有三个儿子"
+        },
+        {
+          "quote": "老大德米特里·费奥多罗维奇为前妻所生"
+        }
+      ]
+    },
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "伊万",
+      "label": "父子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "费奥多尔·巴甫洛维奇",
+      "evidence": [
+        {
+          "quote": "他结过两次婚，有三个儿子"
+        },
+        {
+          "quote": "伊万和阿列克塞——是第二个妻子生的"
+        }
+      ]
+    },
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "阿列克塞",
+      "label": "父子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "费奥多尔·巴甫洛维奇",
+      "evidence": [
+        {
+          "quote": "阿列克塞·费奥多罗维奇·卡拉马佐夫"
+        },
+        {
+          "quote": "费奥多尔·巴甫洛维奇·卡拉马佐夫的第三个儿子"
+        }
+      ]
+    },
+    {
+      "person_a": "阿黛拉伊达",
+      "person_b": "德米特里",
+      "label": "母子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "阿黛拉伊达",
+      "evidence": [
+        {
+          "quote": "老大德米特里·费奥多罗维奇为前妻所生"
+        },
+        {
+          "quote": "把三岁的米嘉丢给丈夫"
+        }
+      ],
+      "note": "米嘉是德米特里的小名。"
+    },
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "索菲娅",
+      "label": "第二次婚姻",
+      "types": [
+        "spouse_of",
+        "ex_spouse_of"
+      ],
+      "keywords": [],
+      "evidence": [
+        {
+          "quote": "他结过两次婚，有三个儿子"
+        },
+        {
+          "quote": "伊万和阿列克塞——是第二个妻子生的"
+        }
+      ]
+    },
+    {
+      "person_a": "索菲娅",
+      "person_b": "伊万",
+      "label": "母子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "索菲娅",
+      "evidence": [
+        {
+          "quote": "伊万和阿列克塞——是第二个妻子生的"
+        }
+      ],
+      "note": "本章只称第二个妻子，第三章给出姓名。"
+    },
+    {
+      "person_a": "索菲娅",
+      "person_b": "阿列克塞",
+      "label": "母子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "索菲娅",
+      "evidence": [
+        {
+          "quote": "伊万和阿列克塞——是第二个妻子生的"
+        }
+      ]
+    },
+    {
+      "person_a": "德米特里",
+      "person_b": "伊万",
+      "label": "兄弟（兄在前）",
+      "types": [
+        "elder_sibling_of"
+      ],
+      "keywords": [],
+      "source": "德米特里",
+      "evidence": [
+        {
+          "quote": "老大德米特里·费奥多罗维奇为前妻所生"
+        },
+        {
+          "quote": "伊万和阿列克塞——是第二个妻子生的"
+        }
+      ]
+    },
+    {
+      "person_a": "德米特里",
+      "person_b": "阿列克塞",
+      "label": "兄弟（兄在前）",
+      "types": [
+        "elder_sibling_of"
+      ],
+      "keywords": [],
+      "source": "德米特里",
+      "evidence": [
+        {
+          "quote": "老大德米特里·费奥多罗维奇为前妻所生"
+        },
+        {
+          "quote": "伊万和阿列克塞——是第二个妻子生的"
+        }
+      ]
+    },
+    {
+      "person_a": "伊万",
+      "person_b": "阿列克塞",
+      "label": "兄弟（兄在前）",
+      "types": [
+        "elder_sibling_of"
+      ],
+      "keywords": [],
+      "source": "伊万",
+      "evidence": [
+        {
+          "quote": "伊万和阿列克塞——是第二个妻子生的"
+        },
+        {
+          "quote": "卡拉马佐夫的第三个儿子"
+        }
+      ]
+    }
+  ],
+  "optional_relations": [],
+  "forbidden_relations": [
+    {
+      "person_a": "阿黛拉伊达",
+      "person_b": "伊万",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "原配只生了长子。",
+      "evidence": [
+        {
+          "quote": "伊万和阿列克塞——是第二个妻子生的"
+        }
+      ]
+    },
+    {
+      "person_a": "阿黛拉伊达",
+      "person_b": "阿列克塞",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "阿列克塞是第二个妻子所生。",
+      "evidence": [
+        {
+          "quote": "伊万和阿列克塞——是第二个妻子生的"
+        }
+      ]
+    },
+    {
+      "person_a": "索菲娅",
+      "person_b": "德米特里",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "长子的生母是原配。",
+      "evidence": [
+        {
+          "quote": "老大德米特里·费奥多罗维奇为前妻所生"
+        }
+      ]
+    }
+  ]
+}

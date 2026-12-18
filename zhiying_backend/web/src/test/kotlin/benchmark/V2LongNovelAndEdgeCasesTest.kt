@@ -1,0 +1,539 @@
+// V2 长篇压测与核心边界回归测试：覆盖超大歧义簇层级归并、调和与社区分批、反向硬槽位、纯语境拦截、软兜底与有向时间线筛选。
+package benchmark
+
+import com.zhiying.application.llm.ModelCallControl
+import com.zhiying.application.llm.ModelCallStats
+import com.zhiying.application.llm.ModelSettings
+import com.zhiying.application.v2.EntityBatchResult
+import com.zhiying.application.v2.FactionRequest
+import com.zhiying.application.v2.FactionResult
+import com.zhiying.application.v2.ReconcileResult
+import com.zhiying.application.v2.UncertainRelationSample
+import com.zhiying.application.v2.UnknownTermSample
+import com.zhiying.application.v2.V2ChunkExtractor
+import com.zhiying.application.v2.V2Config
+import com.zhiying.application.v2.V2EntityResolver
+import com.zhiying.application.v2.V2ExtractOutcome
+import com.zhiying.application.v2.V2GraphSynthesizer
+import com.zhiying.application.v2.V2Pipeline
+import com.zhiying.domain.affiliations.AffiliationGroup
+import com.zhiying.domain.affiliations.Affiliations
+import com.zhiying.domain.affiliations.GroupId
+import com.zhiying.domain.affiliations.Membership
+import com.zhiying.domain.graph.ChapterFocus
+import com.zhiying.domain.graph.ChapterMode
+import com.zhiying.domain.graph.GraphProjection
+import com.zhiying.domain.graph.GraphQuery
+import com.zhiying.domain.identity.Gender
+import com.zhiying.domain.identity.Importance
+import com.zhiying.domain.library.BookId
+import com.zhiying.domain.library.Chapter
+import com.zhiying.domain.library.ChapterId
+import com.zhiying.domain.library.EvidenceId
+import com.zhiying.domain.library.EvidenceRef
+import com.zhiying.domain.library.TextRevision
+import com.zhiying.domain.relations.BuiltInRelationTypes
+import com.zhiying.domain.relations.Direction
+import com.zhiying.domain.relations.Hardness
+import com.zhiying.domain.relations.RelationTypeId
+import com.zhiying.domain.relations.RelationTypeLibrary
+import com.zhiying.domain.v2.ChapterChunker
+import com.zhiying.domain.v2.ChunkObservation
+import com.zhiying.domain.v2.EntityBlocking
+import com.zhiying.domain.v2.EntityCluster
+import com.zhiying.domain.v2.LocalEntity
+import com.zhiying.domain.v2.LocalInteraction
+import com.zhiying.domain.v2.LocalName
+import com.zhiying.domain.v2.LocalNameKind
+import com.zhiying.domain.v2.LocalRelation
+import com.zhiying.domain.v2.LocalVerdict
+import com.zhiying.domain.v2.RelationChange
+import com.zhiying.domain.v2.ResolvedGroup
+import com.zhiying.domain.v2.TermMapping
+import com.zhiying.domain.v2.TextChunk
+import com.zhiying.domain.v2.V2Assembler
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.getBean
+import java.util.concurrent.atomic.AtomicInteger
+
+class V2LongNovelAndEdgeCasesTest {
+    @Test
+    fun `硬关系槽位规范化支持反向称谓，快路径拦截同姓同名性别冲突`() {
+        val c1 = ChapterId("c1")
+        val c2 = ChapterId("c2")
+        val zhang1 = LocalEntity("c1#1:p1", "p1", c1, 1, listOf(LocalName("张某", LocalNameKind.FORMAL)), Gender.MALE)
+        val wife2 = LocalEntity("c1#1:p2", "p2", c1, 1, listOf(LocalName("第二个妻子", LocalNameKind.APPELLATION)), Gender.FEMALE)
+        val zhang2 = LocalEntity("c2#1:p1", "p1", c2, 2, listOf(LocalName("张某", LocalNameKind.FORMAL)), Gender.MALE)
+        val li2 = LocalEntity("c2#1:p2", "p2", c2, 2, listOf(LocalName("李梅", LocalNameKind.FORMAL)), Gender.FEMALE)
+        val child1 = LocalEntity("c1#1:p3", "p3", c1, 1, listOf(LocalName("阿廖沙", LocalNameKind.FORMAL)), Gender.MALE)
+        val momAnon = LocalEntity("c1#1:p4", "p4", c1, 1, listOf(LocalName("无名妇人", LocalNameKind.APPELLATION)), Gender.FEMALE)
+        val child2 = LocalEntity("c2#1:p3", "p3", c2, 2, listOf(LocalName("阿廖沙", LocalNameKind.FORMAL)), Gender.MALE)
+        val sofia = LocalEntity("c2#1:p4", "p4", c2, 2, listOf(LocalName("索菲亚", LocalNameKind.FORMAL)), Gender.FEMALE)
+        val linM = LocalEntity("c1#1:p5", "p5", c1, 1, listOf(LocalName("林青", LocalNameKind.FORMAL)), Gender.MALE)
+        val linF = LocalEntity("c2#1:p5", "p5", c2, 2, listOf(LocalName("林青", LocalNameKind.FORMAL)), Gender.FEMALE)
+
+        val obs1 =
+            ChunkObservation(
+                "c1#1",
+                c1,
+                1,
+                listOf(zhang1, wife2, child1, momAnon, linM),
+                listOf(
+                    LocalRelation("r1", c1, 1, wife2.ref, zhang1.ref, "妻子", note = "妻", quotes = emptyList()),
+                    LocalRelation("r2", c1, 1, momAnon.ref, child1.ref, "母亲", note = "母", quotes = emptyList()),
+                ),
+                emptyList(),
+                "ch1",
+            )
+        val obs2 =
+            ChunkObservation(
+                "c2#1",
+                c2,
+                2,
+                listOf(zhang2, li2, child2, sofia, linF),
+                listOf(
+                    LocalRelation("r3", c2, 2, zhang2.ref, li2.ref, "丈夫", note = "夫", quotes = emptyList()),
+                    LocalRelation("r4", c2, 2, child2.ref, sofia.ref, "儿子", note = "子", quotes = emptyList()),
+                ),
+                emptyList(),
+                "ch2",
+            )
+        val blocking = EntityBlocking.cluster(listOf(obs1, obs2))
+        val clusterRefSets = blocking.ambiguous.map { c -> c.entities.map { it.ref }.toSet() }
+        check(clusterRefSets.any { wife2.ref in it && li2.ref in it }) { "无向夫妻反向表达应共享同一硬槽位" }
+        check(clusterRefSets.any { momAnon.ref in it && sofia.ref in it }) { "有向亲子反向表达应共享同一规范槽位" }
+        check(clusterRefSets.any { linM.ref in it && linF.ref in it }) { "同名男女冲突不能走快路径静默合并" }
+    }
+
+    @Test
+    fun `纯语境泛称不入名册，严格校验空回复、缺失verdict、白名单、跨簇合并与无效团体章号`() {
+        withLibrary("../eval/benchmarks", live = false) { ctx ->
+            Stub().use { stub ->
+                ctx.configureStub(stub)
+                val settings = ctx.getBean<ModelSettings>()
+                val extractor = ctx.getBean<V2ChunkExtractor>()
+                val resolver = ctx.getBean<V2EntityResolver>()
+                val synthesizer = ctx.getBean<V2GraphSynthesizer>()
+                val ctrl = ModelCallControl(models = settings.snapshot())
+                val ch1 = Chapter(ChapterId("c1"), BookId("b"), 1, "第一章", TextRevision(1), "甲是乙的徒弟。父亲在门外。")
+                val chunk = ChapterChunker.chunk(ch1).single()
+
+                stub.replies.add("{}")
+                val emptyOut = extractor.extract(chunk, BuiltInRelationTypes.library(), ctrl)
+                check(emptyOut is V2ExtractOutcome.Malformed)
+
+                stub.replies.add(
+                    """{"persons":[{"id":"p1","names":[{"name":"甲","kind":"formal"}],"gender":"male"},{"id":"p2","names":[{"name":"乙","kind":"formal"}],"gender":"male"},{"id":"p3","names":[{"name":"父亲","kind":"context"}],"gender":"male"}],"relations":[{"person":"p1","term":"徒弟","of":"p2","p":[1],"note":"传闻"}],"interactions":[],"summary":"s"}""",
+                )
+                val okOut = extractor.extract(chunk, BuiltInRelationTypes.library(), ctrl) as V2ExtractOutcome.Success
+                check(
+                    okOut.observation.relations
+                        .single()
+                        .verdict == LocalVerdict.UNCERTAIN,
+                )
+
+                val c1 = EntityCluster("C1", listOf(okOut.observation.entities[0]), setOf("c1"))
+                val c2 = EntityCluster("C2", listOf(okOut.observation.entities[1], okOut.observation.entities[2]), setOf("c2"))
+                stub.replies.add(
+                    """{"persons":[{"members":["E1","E2"],"formal_name":"非法跨簇","aliases":[],"gender":"male"},{"members":["E3"],"formal_name":"父亲","aliases":[],"gender":"male"}]}""",
+                )
+                val resolved = resolver.resolve(listOf(c1, c2), emptyMap(), ctrl)
+                check(resolved.groups.none { it.formalName == "非法跨簇" })
+                check(resolved.groups.none { it.formalName == "父亲" })
+                check(resolved.groups.map { it.formalName }.toSet() == setOf("甲", "乙"))
+
+                val sample = UncertainRelationSample("c1#1:r1", 1, "甲", "乙", "徒弟", "传闻")
+                stub.replies
+                    .add(
+                        """{"term_mappings":[],"verdicts":[{"id":"c1#1:r1","note":"缺判断"},{"id":"unknown-id","verdict":"supported","note":"伪造"}]}""",
+                    )
+                val rec = synthesizer.reconcile(emptyList(), listOf(sample), BuiltInRelationTypes.library(), ctrl)
+                check(rec.verdictOverrides.keys == setOf("c1#1:r1"))
+                check(rec.verdictOverrides.getValue("c1#1:r1").first == LocalVerdict.UNCERTAIN)
+
+                val (persons, _, _) = V2Assembler.buildPersons(resolved.groups, okOut.observation.entities.associateBy { it.ref })
+                stub.replies.add(
+                    """{"groups":[{"name":"无章号帮","basis":"空","members":[{"person":"P1","role":"帮主"}]},{"name":"越界帮","chapter_order":99,"basis":"越界","members":[{"person":"P1","role":"帮主"}]}]}""",
+                )
+                val fac =
+                    synthesizer.induceFactions(
+                        FactionRequest(emptyList(), persons, emptyList(), BuiltInRelationTypes.library(), emptyList(), listOf(ch1)),
+                        ctrl,
+                    )
+                check(fac.affiliations.groups.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun `软兜底遵守未决保护与时序折叠，称谓性别矛盾不出图，有向时间线与单段二分精准`() {
+        val book = BookId("edge")
+        val ch1 = Chapter(ChapterId("c1"), book, 1, "第一章", TextRevision(1), "甲与乙在码头初识并交谈。丙与丁亦有传闻。")
+        val ch2 = Chapter(ChapterId("c2"), book, 2, "第二章", TextRevision(1), "甲与乙最终结为夫妻。甲此前暗恋乙无果。")
+        val ch3 = Chapter(ChapterId("c3"), book, 3, "第三章", TextRevision(1), "乙转而倾慕甲。")
+        val jia1 = LocalEntity("c1#1:p1", "p1", ch1.id, 1, listOf(LocalName("甲", LocalNameKind.FORMAL)), Gender.MALE)
+        val yi1 = LocalEntity("c1#1:p2", "p2", ch1.id, 1, listOf(LocalName("乙", LocalNameKind.FORMAL)), Gender.FEMALE)
+        val bing1 = LocalEntity("c1#1:p3", "p3", ch1.id, 1, listOf(LocalName("丙", LocalNameKind.FORMAL)), Gender.MALE)
+        val ding1 = LocalEntity("c1#1:p4", "p4", ch1.id, 1, listOf(LocalName("丁", LocalNameKind.FORMAL)), Gender.MALE)
+        val jia2 = LocalEntity("c2#1:p1", "p1", ch2.id, 2, listOf(LocalName("甲", LocalNameKind.FORMAL)), Gender.MALE)
+        val yi2 = LocalEntity("c2#1:p2", "p2", ch2.id, 2, listOf(LocalName("乙", LocalNameKind.FORMAL)), Gender.FEMALE)
+        val jia3 = LocalEntity("c3#1:p1", "p1", ch3.id, 3, listOf(LocalName("甲", LocalNameKind.FORMAL)), Gender.MALE)
+        val yi3 = LocalEntity("c3#1:p2", "p2", ch3.id, 3, listOf(LocalName("乙", LocalNameKind.FORMAL)), Gender.FEMALE)
+
+        val obs1 =
+            ChunkObservation(
+                "c1#1",
+                ch1.id,
+                1,
+                listOf(jia1, yi1, bing1, ding1),
+                listOf(
+                    LocalRelation(
+                        "r-u",
+                        ch1.id,
+                        1,
+                        bing1.ref,
+                        ding1.ref,
+                        "师父",
+                        verdict = LocalVerdict.UNCERTAIN,
+                        note = "疑似师徒",
+                        quotes = listOf(ch1.span(12, 18)),
+                    ),
+                    LocalRelation(
+                        "r-gender",
+                        ch1.id,
+                        1,
+                        jia1.ref,
+                        bing1.ref,
+                        "母亲",
+                        verdict = LocalVerdict.SUPPORTED,
+                        note = "错标",
+                        quotes = listOf(ch1.span(0, 5)),
+                    ),
+                ),
+                listOf(
+                    LocalInteraction(ch1.id, 1, jia1.ref, yi1.ref, "码头初识交谈", listOf(ch1.span(0, 10))),
+                    LocalInteraction(ch1.id, 1, bing1.ref, ding1.ref, "茶馆交谈", listOf(ch1.span(12, 18))),
+                    LocalInteraction(ch1.id, 1, jia1.ref, ding1.ref, "", emptyList()),
+                ),
+                "初识",
+            )
+        val obs2 =
+            ChunkObservation(
+                "c2#1",
+                ch2.id,
+                2,
+                listOf(jia2, yi2),
+                listOf(
+                    LocalRelation(
+                        "r-marry",
+                        ch2.id,
+                        2,
+                        jia2.ref,
+                        yi2.ref,
+                        "夫妻",
+                        change = RelationChange.ESTABLISH,
+                        verdict = LocalVerdict.SUPPORTED,
+                        note = "成婚",
+                        quotes = listOf(ch2.span(0, 8)),
+                    ),
+                    LocalRelation(
+                        "r-love1",
+                        ch2.id,
+                        2,
+                        jia2.ref,
+                        yi2.ref,
+                        "暗恋",
+                        change = RelationChange.END,
+                        verdict = LocalVerdict.SUPPORTED,
+                        note = "甲单恋结束",
+                        quotes = listOf(ch2.span(9, 17)),
+                    ),
+                ),
+                emptyList(),
+                "成婚",
+            )
+        val obs3 =
+            ChunkObservation(
+                "c3#1",
+                ch3.id,
+                3,
+                listOf(jia3, yi3),
+                listOf(
+                    LocalRelation(
+                        "r-love2",
+                        ch3.id,
+                        3,
+                        yi3.ref,
+                        jia3.ref,
+                        "暗恋",
+                        change = RelationChange.ESTABLISH,
+                        verdict = LocalVerdict.SUPPORTED,
+                        note = "乙倾慕甲",
+                        quotes = listOf(ch3.span(0, 5)),
+                    ),
+                ),
+                emptyList(),
+                "倾慕",
+            )
+        val allEntities = listOf(jia1, yi1, bing1, ding1, jia2, yi2, jia3, yi3)
+        val groups =
+            allEntities.groupBy { it.label }.map { (name, list) ->
+                ResolvedGroup(list.mapTo(linkedSetOf()) { it.ref }, name, emptyList(), list.first().gender, null)
+            }
+        val (persons, refs, apps) = V2Assembler.buildPersons(groups, allEntities.associateBy { it.ref })
+        val rev =
+            V2Assembler
+                .assemble(
+                    book,
+                    listOf(ch1, ch2, ch3),
+                    persons,
+                    refs,
+                    apps,
+                    listOf(obs1, obs2, obs3),
+                    emptyMap(),
+                    emptyMap(),
+                    Affiliations(emptyList(), emptyList()),
+                ).revision
+
+        val jiaId = rev.persons.first { it.displayName == "甲" }.id
+        val yiId = rev.persons.first { it.displayName == "乙" }.id
+        val bingId = rev.persons.first { it.displayName == "丙" }.id
+        val dingId = rev.persons.first { it.displayName == "丁" }.id
+
+        val fullView = GraphProjection.project(rev, GraphQuery(minAppearance = 1))
+        check(fullView.edges.none { setOf(it.first, it.second) == setOf(bingId, dingId) })
+        check(fullView.edges.none { setOf(it.first, it.second) == setOf(jiaId, dingId) })
+        check(fullView.edges.none { setOf(it.first, it.second) == setOf(jiaId, bingId) })
+
+        val ch1View = GraphProjection.project(rev, GraphQuery(minAppearance = 1, chapterFocus = ChapterFocus(1, 1, ChapterMode.SINGLE)))
+        check(ch1View.edges.flatMap { it.labels }.any { it.key.type == RelationTypeId("acquaintance_of") })
+        val fullJiaYiFolded = fullView.edges.filter { setOf(it.first, it.second) == setOf(jiaId, yiId) }.flatMap { it.folded }
+        check(fullJiaYiFolded.any { it.key.type == RelationTypeId("acquaintance_of") })
+
+        val loveOnly = GraphProjection.project(rev, GraphQuery(minAppearance = 1, types = setOf(RelationTypeId("romantic_interest_in"))))
+        val jiaToYi = loveOnly.edges.first { it.first == jiaId && it.second == yiId }
+        val yiToJia = loveOnly.edges.first { it.first == yiId && it.second == jiaId }
+        check(jiaToYi.latestChange == RelationChange.END && jiaToYi.timeline.size == 1)
+        check(yiToJia.latestChange == RelationChange.ESTABLISH && yiToJia.timeline.size == 1)
+        val marryOnly = GraphProjection.project(rev, GraphQuery(minAppearance = 1, types = setOf(RelationTypeId("spouse_of"))))
+        val marryEdge = marryOnly.edges.single()
+        check(marryEdge.latestChange == RelationChange.ESTABLISH && marryEdge.timeline.all { it.typeId == "spouse_of" })
+
+        val longPara = (1..20).joinToString("") { "这是第${it}句很长的单段小说正文内容。" }
+        val longCh = Chapter(ChapterId("clong"), book, 1, "单段长章", TextRevision(1), longPara)
+        val singleChunk = ChapterChunker.chunk(longCh, maxChars = 4000, overlapChars = 30).single()
+        val (left, right) = requireNotNull(singleChunk.splitHalf(overlapChars = 30))
+        check(
+            longPara.substring(
+                left.paragraphs
+                    .single()
+                    .span.start,
+                left.paragraphs
+                    .single()
+                    .span.end,
+            ) == left.paragraphs.single().text,
+        )
+        check(
+            longPara.substring(
+                right.paragraphs
+                    .single()
+                    .span.start,
+                right.paragraphs
+                    .single()
+                    .span.end,
+            ) == right.paragraphs.single().text,
+        )
+        check(right.overlapHint.length == 30)
+    }
+
+    @Test
+    fun `六十章长篇构造压测验证超大簇层级归并、调和与社区势力分批上限及重要度分层`() {
+        val book = BookId("epic-60")
+        val chapters = (1..60).map { i -> Chapter(ChapterId("c$i"), book, i, "第${i}章", TextRevision(1), "第${i}章长篇正文。") }
+        val maxBatch = 18
+        val maxStage2Seen = AtomicInteger(0)
+        val reconcileCalls = AtomicInteger(0)
+        val factionCalls = AtomicInteger(0)
+        val maxFactionCoreSeen = AtomicInteger(0)
+
+        val pipeline =
+            V2Pipeline(
+                extractor = buildEpicExtractor(),
+                resolver = buildBoundedResolver(maxBatch, maxStage2Seen),
+                synthesizer = buildBoundedSynthesizer(reconcileCalls, factionCalls, maxFactionCoreSeen),
+            )
+        val result = pipeline.run(book, chapters, ModelCallControl(), V2Config(concurrency = 4, entityBatchMaxEntities = maxBatch))
+
+        check(maxStage2Seen.get() in 1..maxBatch) { "阶段2单次请求实体数超限：${maxStage2Seen.get()}" }
+        check(reconcileCalls.get() >= 2) { "30+未知称谓/未决关系应拆分为多批调和" }
+        check(factionCalls.get() >= 2) { "60人应按社区拆分为多批势力归纳" }
+        check(maxFactionCoreSeen.get() <= 45) { "单批社区核心人数超过预算：${maxFactionCoreSeen.get()}" }
+        check(result.revision.persons.count { it.displayName.startsWith("家族") } == 6) { "108次局部提及应跨轮归并为6位核心人物" }
+        check(
+            result.revision.affiliations.groups
+                .any { it.name == "长篇同盟" },
+        )
+        val tiers =
+            result.revision.persons
+                .mapNotNull { it.importance }
+                .toSet()
+        check(Importance.PROTAGONIST in tiers && Importance.SUPPORTING in tiers && Importance.MINOR in tiers)
+    }
+
+    private fun buildEpicExtractor(): V2ChunkExtractor =
+        object : V2ChunkExtractor {
+            override fun extract(
+                chunk: TextChunk,
+                library: RelationTypeLibrary,
+                control: ModelCallControl,
+            ): V2ExtractOutcome {
+                val ord = chunk.chapterOrder
+                val entities = mutableListOf<LocalEntity>()
+                val relations = mutableListOf<LocalRelation>()
+                if (ord <= 18) {
+                    for (k in 1..6) {
+                        val ref = "${chunk.id}:fam$k"
+                        val names = listOf(LocalName("家族$k", LocalNameKind.FORMAL), LocalName("林氏族人", LocalNameKind.ALIAS))
+                        entities += LocalEntity(ref, "fam$k", chunk.chapterId, ord, names, Gender.MALE, "族人$k")
+                    }
+                    relations +=
+                        LocalRelation(
+                            "${chunk.id}:rf1",
+                            chunk.chapterId,
+                            ord,
+                            "${chunk.id}:fam1",
+                            "${chunk.id}:fam2",
+                            "哥哥",
+                            note = "手足",
+                            quotes = listOf(chunk.paragraphs.first().span),
+                        )
+                    relations +=
+                        LocalRelation(
+                            "${chunk.id}:rf2",
+                            chunk.chapterId,
+                            ord,
+                            "${chunk.id}:fam2",
+                            "${chunk.id}:fam3",
+                            "朋友",
+                            note = "交好",
+                            quotes = listOf(chunk.paragraphs.first().span),
+                        )
+                }
+                val soloRef = "${chunk.id}:s$ord"
+                val peerRef = "${chunk.id}:p$ord"
+                entities +=
+                    LocalEntity(
+                        soloRef,
+                        "s$ord",
+                        chunk.chapterId,
+                        ord,
+                        listOf(LocalName("人物$ord", LocalNameKind.FORMAL)),
+                        Gender.MALE,
+                        "角色$ord",
+                    )
+                if (ord <= 30) {
+                    entities +=
+                        LocalEntity(
+                            peerRef,
+                            "p$ord",
+                            chunk.chapterId,
+                            ord,
+                            listOf(LocalName("伙伴$ord", LocalNameKind.FORMAL)),
+                            Gender.FEMALE,
+                            "伙伴$ord",
+                        )
+                    relations +=
+                        LocalRelation(
+                            "${chunk.id}:ru",
+                            chunk.chapterId,
+                            ord,
+                            soloRef,
+                            peerRef,
+                            "自定义关系$ord",
+                            verdict = LocalVerdict.UNCERTAIN,
+                            note = "待裁决$ord",
+                            quotes = listOf(chunk.paragraphs.first().span),
+                        )
+                    relations +=
+                        LocalRelation(
+                            "${chunk.id}:rk",
+                            chunk.chapterId,
+                            ord,
+                            soloRef,
+                            peerRef,
+                            "同事",
+                            note = "共事$ord",
+                            quotes = listOf(chunk.paragraphs.first().span),
+                        )
+                }
+                return V2ExtractOutcome.Success(
+                    ChunkObservation(chunk.id, chunk.chapterId, ord, entities, relations, emptyList(), "第${ord}章摘要"),
+                    ModelCallStats(requests = 1),
+                )
+            }
+        }
+
+    private fun buildBoundedResolver(
+        maxBatch: Int,
+        maxSeen: AtomicInteger,
+    ): V2EntityResolver =
+        object : V2EntityResolver {
+            override fun resolve(
+                clusters: List<EntityCluster>,
+                relationSummaryByRef: Map<String, List<String>>,
+                control: ModelCallControl,
+            ): EntityBatchResult {
+                val total = clusters.sumOf { it.entities.size }
+                maxSeen.accumulateAndGet(total, ::maxOf)
+                check(total <= maxBatch) { "单次实体归并请求超限：$total > $maxBatch" }
+                val groups =
+                    clusters.flatMap { cluster ->
+                        cluster.entities
+                            .groupBy { e -> e.names.first { it.kind == LocalNameKind.FORMAL }.name }
+                            .map { (name, list) ->
+                                ResolvedGroup(list.mapTo(linkedSetOf()) { it.ref }, name, listOf("林氏族人"), Gender.MALE, "核心族人")
+                            }
+                    }
+                return EntityBatchResult(groups, ModelCallStats(requests = 1))
+            }
+        }
+
+    private fun buildBoundedSynthesizer(
+        reconcileCalls: AtomicInteger,
+        factionCalls: AtomicInteger,
+        maxFactionCore: AtomicInteger,
+    ): V2GraphSynthesizer =
+        object : V2GraphSynthesizer {
+            override fun reconcile(
+                unknownTerms: List<UnknownTermSample>,
+                uncertain: List<UncertainRelationSample>,
+                library: RelationTypeLibrary,
+                control: ModelCallControl,
+            ): ReconcileResult {
+                reconcileCalls.incrementAndGet()
+                check(unknownTerms.size <= 25 && uncertain.size <= 25)
+                val terms = unknownTerms.associate { it.term to TermMapping.BookType(it.term, "定义", Hardness.MEDIUM, Direction.Undirected) }
+                val verdicts = uncertain.associate { it.relationId to (LocalVerdict.SUPPORTED to "确认") }
+                return ReconcileResult(terms, verdicts, ModelCallStats(requests = 1))
+            }
+
+            override fun induceFactions(
+                request: FactionRequest,
+                control: ModelCallControl,
+            ): FactionResult {
+                val idx = factionCalls.incrementAndGet()
+                val coreCount = request.communities.sumOf { it.members.size }
+                maxFactionCore.accumulateAndGet(coreCount, ::maxOf)
+                check(coreCount <= 45)
+                val gid = GroupId("g-$idx")
+                val ev = EvidenceRef(EvidenceId("ge-$idx"), request.chapters.first().id, "同盟依据")
+                val members =
+                    request.communities
+                        .first()
+                        .members
+                        .take(3)
+                        .map { Membership(gid, it, "成员", ev) }
+                return FactionResult(Affiliations(listOf(AffiliationGroup(gid, "长篇同盟", ev)), members), ModelCallStats(requests = 1))
+            }
+        }
+}

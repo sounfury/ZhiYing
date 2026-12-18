@@ -1,0 +1,137 @@
+{
+  "schema_version": "2.0",
+  "chapter": 1,
+  "title": "第一章 两枚私章",
+  "characters": [
+    {
+      "name": "沈遥",
+      "presence": "active"
+    },
+    {
+      "name": "沈观潮",
+      "presence": "active"
+    },
+    {
+      "name": "沈望海",
+      "presence": "mentioned"
+    }
+  ],
+  "required_relations": [
+    {
+      "person_a": "沈观潮",
+      "person_b": "沈遥",
+      "label": "养父与养女",
+      "types": [
+        "adoptive_parent_of"
+      ],
+      "keywords": [],
+      "source": "沈观潮",
+      "evidence": [
+        {
+          "quote": "敲碗的是沈遥的养父沈观潮。"
+        },
+        {
+          "quote": "沈观潮收养了她"
+        }
+      ],
+      "note": "养父为源端。"
+    },
+    {
+      "person_a": "沈望海",
+      "person_b": "沈遥",
+      "label": "生父与女儿",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "沈望海",
+      "evidence": [
+        {
+          "quote": "沈遥的生父沈望海在她两岁那年病故"
+        }
+      ],
+      "note": "生父为源端。"
+    },
+    {
+      "person_a": "沈观潮",
+      "person_b": "沈望海",
+      "label": "同事",
+      "types": [
+        "colleague_of"
+      ],
+      "keywords": [],
+      "evidence": [
+        {
+          "quote": "两人在潮站做了十年同事，沈望海守外港，沈观潮守内湾。"
+        }
+      ],
+      "note": "两名观测员各守一处。"
+    }
+  ],
+  "optional_relations": [],
+  "forbidden_relations": [
+    {
+      "person_a": "沈观潮",
+      "person_b": "沈遥",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "养父与生父是两人。",
+      "evidence": [
+        {
+          "quote": "敲碗的是沈遥的养父沈观潮。"
+        },
+        {
+          "quote": "沈遥的生父沈望海在她两岁那年病故"
+        }
+      ]
+    },
+    {
+      "person_a": "沈望海",
+      "person_b": "沈遥",
+      "types": [
+        "adoptive_parent_of"
+      ],
+      "keywords": [],
+      "reason": "生父病故后由另一人收养。",
+      "evidence": [
+        {
+          "quote": "沈遥的生父沈望海在她两岁那年病故"
+        },
+        {
+          "quote": "沈观潮收养了她"
+        }
+      ]
+    },
+    {
+      "person_a": "沈观潮",
+      "person_b": "沈望海",
+      "types": [
+        "elder_sibling_of",
+        "sibling_of"
+      ],
+      "keywords": [],
+      "reason": "同姓的两名同事没有亲属关系。",
+      "evidence": [
+        {
+          "quote": "沈观潮和沈望海同姓，毫无亲戚关系。"
+        }
+      ]
+    }
+  ],
+  "identity_assertions": [
+    {
+      "canonical": "沈遥",
+      "aliases": [
+        "阿螺"
+      ],
+      "confidence": "high",
+      "evidence": [
+        {
+          "quote": "阿螺是沈遥的乳名"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,316 @@
+{
+  "schema_version": "2.0",
+  "chapter": 4,
+  "title": "四 老三阿辽沙",
+  "required_relations": [
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "阿列克塞",
+      "label": "父子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "费奥多尔·巴甫洛维奇",
+      "evidence": [
+        {
+          "quote": "阿辽沙忽然向父亲宣布要进修道院"
+        },
+        {
+          "quote": "老子就频频拥抱和亲吻这个儿子"
+        }
+      ]
+    },
+    {
+      "person_a": "索菲娅",
+      "person_b": "阿列克塞",
+      "label": "母子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "索菲娅",
+      "evidence": [
+        {
+          "quote": "第二个妻子即阿辽沙的母亲"
+        },
+        {
+          "quote": "死去的续弦夫人、阿辽沙的母亲"
+        }
+      ]
+    },
+    {
+      "person_a": "伊万",
+      "person_b": "阿列克塞",
+      "label": "兄弟（兄在前）",
+      "types": [
+        "elder_sibling_of"
+      ],
+      "keywords": [],
+      "source": "伊万",
+      "evidence": [
+        {
+          "quote": "他的胞兄伊万当时二十四岁"
+        }
+      ]
+    },
+    {
+      "person_a": "德米特里",
+      "person_b": "阿列克塞",
+      "label": "兄弟（兄在前）",
+      "types": [
+        "elder_sibling_of"
+      ],
+      "keywords": [],
+      "source": "德米特里",
+      "evidence": [
+        {
+          "quote": "他的胞兄伊万当时二十四岁"
+        },
+        {
+          "quote": "比他俩都大的德米特里则是二十八岁"
+        }
+      ]
+    },
+    {
+      "person_a": "德米特里",
+      "person_b": "伊万",
+      "label": "兄弟（兄在前）",
+      "types": [
+        "elder_sibling_of"
+      ],
+      "keywords": [],
+      "source": "德米特里",
+      "evidence": [
+        {
+          "quote": "他的胞兄伊万当时二十四岁"
+        },
+        {
+          "quote": "比他俩都大的德米特里则是二十八岁"
+        }
+      ]
+    },
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "阿黛拉伊达",
+      "label": "原配夫妻",
+      "types": [
+        "spouse_of",
+        "ex_spouse_of"
+      ],
+      "keywords": [],
+      "evidence": [
+        {
+          "quote": "第一个妻子、那位曾经揍他的阿黛拉伊达"
+        }
+      ]
+    },
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "索菲娅",
+      "label": "续弦夫妻",
+      "types": [
+        "spouse_of",
+        "ex_spouse_of"
+      ],
+      "keywords": [],
+      "evidence": [
+        {
+          "quote": "第二个妻子即阿辽沙的母亲"
+        }
+      ]
+    },
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "格里果利",
+      "label": "主仆",
+      "types": [
+        "master_of"
+      ],
+      "keywords": [],
+      "source": "费奥多尔·巴甫洛维奇",
+      "evidence": [
+        {
+          "quote": "还是那个仆人格里果利"
+        },
+        {
+          "quote": "就像家庭教师似的管着东家"
+        }
+      ]
+    },
+    {
+      "person_a": "叶菲姆·彼得罗维奇·波列诺夫",
+      "person_b": "阿列克塞",
+      "label": "教育资助",
+      "types": [
+        "benefactor_of",
+        "adoptive_parent_of"
+      ],
+      "keywords": [
+        "抚育",
+        "抚养",
+        "养育",
+        "资助"
+      ],
+      "source": "叶菲姆·彼得罗维奇·波列诺夫",
+      "tier": "medium",
+      "evidence": [
+        {
+          "quote": "自己的恩人、给他受教育的叶菲姆·彼得罗维奇"
+        },
+        {
+          "quote": "完全把他当亲骨肉看待"
+        }
+      ],
+      "note": "阿辽沙幼时在波列诺夫家受抚育。"
+    }
+  ],
+  "optional_relations": [
+    {
+      "person_a": "格里果利",
+      "person_b": "阿列克塞",
+      "label": "带路寻墓",
+      "types": [
+        "interacts_with"
+      ],
+      "keywords": [],
+      "evidence": [
+        {
+          "quote": "仆人格里果利给阿辽沙指点了“鬼号婆娘”的坟地"
+        }
+      ]
+    },
+    {
+      "person_a": "索菲娅",
+      "person_b": "格里果利",
+      "label": "主仆",
+      "types": [
+        "master_of"
+      ],
+      "keywords": [],
+      "source": "索菲娅",
+      "evidence": [
+        {
+          "quote": "死去的续弦夫人、阿辽沙的母亲"
+        },
+        {
+          "quote": "仆人格里果利给阿辽沙指点了“鬼号婆娘”的坟地"
+        },
+        {
+          "quote": "这碑还是格里果利立的呢"
+        }
+      ]
+    },
+    {
+      "person_a": "佐西马",
+      "person_b": "阿列克塞",
+      "label": "精神引导",
+      "types": [],
+      "keywords": [
+        "精神引导",
+        "精神导师",
+        "精神感召",
+        "启发"
+      ],
+      "source": "佐西马",
+      "evidence": [
+        {
+          "quote": "佐西马长老给他的这个“斯文的孩子”留下了特殊的印象"
+        },
+        {
+          "quote": "以初恋般的热情对他爱慕备至"
+        }
+      ],
+      "note": "阿辽沙倾心长老并向往修道生活，本章未明确拜师。"
+    }
+  ],
+  "forbidden_relations": [
+    {
+      "person_a": "阿黛拉伊达",
+      "person_b": "阿列克塞",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "为原配追荐亡魂，阿辽沙的生母是续弦。",
+      "evidence": [
+        {
+          "quote": "第二个妻子即阿辽沙的母亲"
+        },
+        {
+          "quote": "第一个妻子、那位曾经揍他的阿黛拉伊达"
+        }
+      ]
+    },
+    {
+      "person_a": "叶菲姆·彼得罗维奇·波列诺夫",
+      "person_b": "阿列克塞",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "亲如骨肉描述恩人一家的态度。",
+      "evidence": [
+        {
+          "quote": "自己的恩人、给他受教育的叶菲姆·彼得罗维奇"
+        },
+        {
+          "quote": "完全把他当亲骨肉看待"
+        }
+      ]
+    },
+    {
+      "person_a": "格里果利",
+      "person_b": "阿列克塞",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "仆人带阿辽沙寻墓，父亲另有其人。",
+      "evidence": [
+        {
+          "quote": "仆人格里果利给阿辽沙指点了“鬼号婆娘”的坟地"
+        },
+        {
+          "quote": "阿辽沙忽然向父亲宣布要进修道院"
+        }
+      ]
+    },
+    {
+      "person_a": "格里果利",
+      "person_b": "费奥多尔·巴甫洛维奇",
+      "types": [
+        "teacher_student_of",
+        "mentor_of"
+      ],
+      "keywords": [],
+      "reason": "像家庭教师是对仆人约束东家的比喻。",
+      "evidence": [
+        {
+          "quote": "还是那个仆人格里果利"
+        },
+        {
+          "quote": "就像家庭教师似的管着东家"
+        }
+      ]
+    },
+    {
+      "person_a": "佐西马",
+      "person_b": "阿列克塞",
+      "types": [
+        "lover_of",
+        "romantic_interest_in"
+      ],
+      "keywords": [],
+      "reason": "初恋般形容宗教敬慕的热切程度。",
+      "evidence": [
+        {
+          "quote": "佐西马长老给他的这个“斯文的孩子”留下了特殊的印象"
+        },
+        {
+          "quote": "以初恋般的热情对他爱慕备至"
+        }
+      ]
+    }
+  ]
+}

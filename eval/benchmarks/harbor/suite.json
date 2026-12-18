@@ -1,0 +1,36 @@
+{
+  "schema_version": "2.0",
+  "book": "潮汐簿",
+  "author": "佚名",
+  "source_epub": "潮汐簿.txt",
+  "chapters": 2,
+  "cast": [
+    {
+      "name": "沈遥",
+      "aliases": [
+        "阿螺"
+      ],
+      "importance": "main"
+    },
+    {
+      "name": "沈观潮",
+      "aliases": [],
+      "importance": "supporting"
+    },
+    {
+      "name": "沈望海",
+      "aliases": [],
+      "importance": "supporting"
+    },
+    {
+      "name": "叶芦",
+      "aliases": [],
+      "importance": "supporting"
+    },
+    {
+      "name": "叶舟",
+      "aliases": [],
+      "importance": "supporting"
+    }
+  ]
+}

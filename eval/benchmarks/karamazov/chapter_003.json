@@ -1,0 +1,686 @@
+{
+  "schema_version": "2.0",
+  "chapter": 3,
+  "title": "三 续弦与续弦所出",
+  "required_relations": [
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "索菲娅",
+      "label": "续弦夫妻",
+      "types": [
+        "spouse_of",
+        "ex_spouse_of"
+      ],
+      "keywords": [],
+      "evidence": [
+        {
+          "quote": "费奥多尔·巴甫洛维奇在甩掉了四岁的米嘉之后"
+        },
+        {
+          "quote": "这第二位太太也很年轻，名叫索菲娅·伊万诺夫娜"
+        }
+      ]
+    },
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "伊万",
+      "label": "父子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "费奥多尔·巴甫洛维奇",
+      "evidence": [
+        {
+          "quote": "她倒给费奥多尔·巴甫洛维奇生了两个儿子"
+        },
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        }
+      ]
+    },
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "阿列克塞",
+      "label": "父子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "费奥多尔·巴甫洛维奇",
+      "evidence": [
+        {
+          "quote": "她倒给费奥多尔·巴甫洛维奇生了两个儿子"
+        },
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        }
+      ]
+    },
+    {
+      "person_a": "索菲娅",
+      "person_b": "伊万",
+      "label": "母子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "索菲娅",
+      "evidence": [
+        {
+          "quote": "这第二位太太也很年轻，名叫索菲娅·伊万诺夫娜"
+        },
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        }
+      ]
+    },
+    {
+      "person_a": "索菲娅",
+      "person_b": "阿列克塞",
+      "label": "母子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "索菲娅",
+      "evidence": [
+        {
+          "quote": "这第二位太太也很年轻，名叫索菲娅·伊万诺夫娜"
+        },
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        }
+      ]
+    },
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "德米特里",
+      "label": "父子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "费奥多尔·巴甫洛维奇",
+      "evidence": [
+        {
+          "quote": "德米特里·费奥多罗维奇正打算跟老子大吵一场"
+        },
+        {
+          "quote": "两个男孩的遭遇跟老大米嘉几乎完全一样"
+        }
+      ]
+    },
+    {
+      "person_a": "德米特里",
+      "person_b": "伊万",
+      "label": "兄弟（兄在前）",
+      "types": [
+        "elder_sibling_of"
+      ],
+      "keywords": [],
+      "source": "德米特里",
+      "evidence": [
+        {
+          "quote": "他的兄长德米特里·费奥多罗维奇的请求"
+        },
+        {
+          "quote": "伊万生平头一回知道他还有个哥哥"
+        }
+      ]
+    },
+    {
+      "person_a": "德米特里",
+      "person_b": "阿列克塞",
+      "label": "兄弟（兄在前）",
+      "types": [
+        "elder_sibling_of"
+      ],
+      "keywords": [],
+      "source": "德米特里",
+      "evidence": [
+        {
+          "quote": "两个男孩的遭遇跟老大米嘉几乎完全一样"
+        },
+        {
+          "quote": "三个儿子中只有最小的一个阿列克塞"
+        }
+      ]
+    },
+    {
+      "person_a": "伊万",
+      "person_b": "阿列克塞",
+      "label": "兄弟（兄在前）",
+      "types": [
+        "elder_sibling_of"
+      ],
+      "keywords": [],
+      "source": "伊万",
+      "evidence": [
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        },
+        {
+          "quote": "关于大的那一个——伊万"
+        }
+      ]
+    },
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "格里果利",
+      "label": "主仆",
+      "types": [
+        "master_of"
+      ],
+      "keywords": [],
+      "source": "费奥多尔·巴甫洛维奇",
+      "evidence": [
+        {
+          "quote": "那个仆人格里果利"
+        },
+        {
+          "quote": "跟费奥多尔·巴甫洛维奇对骂"
+        },
+        {
+          "quote": "有一回甚至大闹东家的“无忧宫”"
+        }
+      ]
+    },
+    {
+      "person_a": "索菲娅",
+      "person_b": "格里果利",
+      "label": "主仆",
+      "types": [
+        "master_of"
+      ],
+      "keywords": [],
+      "source": "索菲娅",
+      "evidence": [
+        {
+          "quote": "那个仆人格里果利"
+        },
+        {
+          "quote": "如今却站到新主母的一边"
+        }
+      ]
+    },
+    {
+      "person_a": "阿黛拉伊达",
+      "person_b": "格里果利",
+      "label": "主仆",
+      "types": [
+        "master_of"
+      ],
+      "keywords": [],
+      "source": "阿黛拉伊达",
+      "evidence": [
+        {
+          "quote": "那个仆人格里果利"
+        },
+        {
+          "quote": "以前的主母阿黛拉伊达·伊万诺夫娜"
+        }
+      ]
+    },
+    {
+      "person_a": "沃洛霍夫将军的遗孀",
+      "person_b": "索菲娅",
+      "label": "养母与养女",
+      "types": [
+        "adoptive_parent_of"
+      ],
+      "keywords": [],
+      "source": "沃洛霍夫将军的遗孀",
+      "evidence": [
+        {
+          "quote": "收养抚育她的是沃洛霍夫将军的遗孀"
+        }
+      ]
+    },
+    {
+      "person_a": "格里果利",
+      "person_b": "伊万",
+      "label": "照看",
+      "types": [
+        "protector_of",
+        "benefactor_of"
+      ],
+      "keywords": [
+        "照看",
+        "照料",
+        "照护",
+        "看护",
+        "抚育",
+        "抚养"
+      ],
+      "source": "格里果利",
+      "tier": "medium",
+      "evidence": [
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        },
+        {
+          "quote": "关于大的那一个——伊万"
+        },
+        {
+          "quote": "还是由格里果利照看"
+        }
+      ],
+      "note": "母亲去世后，伊万由仆人照看，未提到收养或获指定为监护人。"
+    },
+    {
+      "person_a": "沃洛霍夫将军的遗孀",
+      "person_b": "伊万",
+      "label": "接回抚养",
+      "types": [
+        "adoptive_parent_of",
+        "benefactor_of"
+      ],
+      "keywords": [
+        "抚养",
+        "抚育",
+        "养育"
+      ],
+      "source": "沃洛霍夫将军的遗孀",
+      "tier": "medium",
+      "evidence": [
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        },
+        {
+          "quote": "关于大的那一个——伊万"
+        },
+        {
+          "quote": "正式同意两个孩子由将军夫人抚养"
+        }
+      ],
+      "note": "将军夫人接回兄弟俩，伊万是其中的哥哥。"
+    },
+    {
+      "person_a": "叶菲姆·彼得罗维奇·波列诺夫",
+      "person_b": "伊万",
+      "label": "抚育与资助",
+      "types": [
+        "benefactor_of",
+        "adoptive_parent_of"
+      ],
+      "keywords": [
+        "抚养",
+        "抚育",
+        "养育",
+        "资助"
+      ],
+      "source": "叶菲姆·彼得罗维奇·波列诺夫",
+      "tier": "medium",
+      "evidence": [
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        },
+        {
+          "quote": "关于大的那一个——伊万"
+        },
+        {
+          "quote": "叶菲姆·彼得罗维奇便着手自己来关心那两个孤儿"
+        },
+        {
+          "quote": "抚育他们的费用则由他自己支付"
+        }
+      ],
+      "note": "波列诺夫自行支付伊万的抚育费用，区别于将军夫人留下的教育费。"
+    },
+    {
+      "person_a": "格里果利",
+      "person_b": "阿列克塞",
+      "label": "照看",
+      "types": [
+        "protector_of",
+        "benefactor_of"
+      ],
+      "keywords": [
+        "照看",
+        "照料",
+        "照护",
+        "看护",
+        "抚育",
+        "抚养"
+      ],
+      "source": "格里果利",
+      "tier": "medium",
+      "evidence": [
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        },
+        {
+          "quote": "三个儿子中只有最小的一个阿列克塞"
+        },
+        {
+          "quote": "还是由格里果利照看"
+        }
+      ],
+      "note": "母亲去世后，阿列克塞由仆人照看，未提到收养或获指定为监护人。"
+    },
+    {
+      "person_a": "沃洛霍夫将军的遗孀",
+      "person_b": "阿列克塞",
+      "label": "接回抚养",
+      "types": [
+        "adoptive_parent_of",
+        "benefactor_of"
+      ],
+      "keywords": [
+        "抚养",
+        "抚育",
+        "养育"
+      ],
+      "source": "沃洛霍夫将军的遗孀",
+      "tier": "medium",
+      "evidence": [
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        },
+        {
+          "quote": "三个儿子中只有最小的一个阿列克塞"
+        },
+        {
+          "quote": "正式同意两个孩子由将军夫人抚养"
+        }
+      ],
+      "note": "将军夫人接回兄弟俩，阿列克塞是其中的弟弟。"
+    },
+    {
+      "person_a": "叶菲姆·彼得罗维奇·波列诺夫",
+      "person_b": "阿列克塞",
+      "label": "抚育与资助",
+      "types": [
+        "benefactor_of",
+        "adoptive_parent_of"
+      ],
+      "keywords": [
+        "抚养",
+        "抚育",
+        "养育",
+        "资助"
+      ],
+      "source": "叶菲姆·彼得罗维奇·波列诺夫",
+      "tier": "medium",
+      "evidence": [
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        },
+        {
+          "quote": "三个儿子中只有最小的一个阿列克塞"
+        },
+        {
+          "quote": "叶菲姆·彼得罗维奇便着手自己来关心那两个孤儿"
+        },
+        {
+          "quote": "抚育他们的费用则由他自己支付"
+        }
+      ],
+      "note": "波列诺夫自行支付阿列克塞的抚育费用，区别于将军夫人留下的教育费。"
+    }
+  ],
+  "optional_relations": [
+    {
+      "person_a": "沃洛霍夫将军的遗孀",
+      "person_b": "索菲娅",
+      "label": "恩人",
+      "types": [
+        "benefactor_of"
+      ],
+      "keywords": [],
+      "source": "沃洛霍夫将军的遗孀",
+      "evidence": [
+        {
+          "quote": "这位老太太既是她的恩人"
+        }
+      ]
+    },
+    {
+      "person_a": "格里果利",
+      "person_b": "索菲娅",
+      "label": "卫护主母",
+      "types": [
+        "protector_of"
+      ],
+      "keywords": [],
+      "source": "格里果利",
+      "evidence": [
+        {
+          "quote": "如今却站到新主母的一边"
+        },
+        {
+          "quote": "为了卫护她，格里果利不惜以不合用人身份的方式"
+        }
+      ]
+    },
+    {
+      "person_a": "索菲娅",
+      "person_b": "德米特里",
+      "label": "继母与继子",
+      "types": [
+        "step_parent_of"
+      ],
+      "keywords": [],
+      "source": "索菲娅",
+      "evidence": [
+        {
+          "quote": "在甩掉了四岁的米嘉之后，很快便续了弦"
+        },
+        {
+          "quote": "这第二位太太也很年轻，名叫索菲娅·伊万诺夫娜"
+        }
+      ]
+    },
+    {
+      "person_a": "彼得·亚历山德罗维奇·米乌索夫",
+      "person_b": "费奥多尔·巴甫洛维奇",
+      "label": "姻亲",
+      "types": [
+        "in_law_of"
+      ],
+      "keywords": [],
+      "evidence": [
+        {
+          "quote": "费奥多尔·巴甫洛维奇前妻分儿上的远亲"
+        }
+      ]
+    },
+    {
+      "person_a": "彼得·亚历山德罗维奇·米乌索夫",
+      "person_b": "伊万",
+      "label": "相识",
+      "types": [
+        "acquaintance_of",
+        "interacts_with"
+      ],
+      "keywords": [],
+      "evidence": [
+        {
+          "quote": "正是他在认识伊万之后比任何人更感到诧异"
+        },
+        {
+          "quote": "他们的交谈有时实际上是双方学识的较量"
+        }
+      ]
+    }
+  ],
+  "forbidden_relations": [
+    {
+      "person_a": "沃洛霍夫将军的遗孀",
+      "person_b": "索菲娅",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "将军夫人收养了幼年失去双亲的索菲娅。",
+      "evidence": [
+        {
+          "quote": "收养抚育她的是沃洛霍夫将军的遗孀"
+        }
+      ]
+    },
+    {
+      "person_a": "索菲娅",
+      "person_b": "德米特里",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "米嘉在父亲续弦前已四岁。",
+      "evidence": [
+        {
+          "quote": "在甩掉了四岁的米嘉之后，很快便续了弦"
+        }
+      ]
+    },
+    {
+      "person_a": "格里果利",
+      "person_b": "伊万",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "格里果利是照看孩子的仆人。",
+      "evidence": [
+        {
+          "quote": "那个仆人格里果利"
+        },
+        {
+          "quote": "还是由格里果利照看"
+        },
+        {
+          "quote": "他的儿子——伊万和阿列克塞"
+        }
+      ]
+    },
+    {
+      "person_a": "沃洛霍夫将军的遗孀",
+      "person_b": "伊万",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "将军夫人是孩子生母的养母。",
+      "evidence": [
+        {
+          "quote": "曾经收养和抚育他们的母亲的将军夫人"
+        },
+        {
+          "quote": "正式同意两个孩子由将军夫人抚养"
+        }
+      ]
+    },
+    {
+      "person_a": "叶菲姆·彼得罗维奇·波列诺夫",
+      "person_b": "伊万",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "波列诺夫出资抚育孩子，生父另有其人。",
+      "evidence": [
+        {
+          "quote": "抚育他们的费用则由他自己支付"
+        },
+        {
+          "quote": "她倒给费奥多尔·巴甫洛维奇生了两个儿子"
+        },
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        }
+      ]
+    },
+    {
+      "person_a": "阿黛拉伊达",
+      "person_b": "伊万",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "两兄弟由第二位太太所生。",
+      "evidence": [
+        {
+          "quote": "这第二位太太也很年轻，名叫索菲娅·伊万诺夫娜"
+        },
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        }
+      ]
+    },
+    {
+      "person_a": "格里果利",
+      "person_b": "阿列克塞",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "格里果利是照看孩子的仆人。",
+      "evidence": [
+        {
+          "quote": "那个仆人格里果利"
+        },
+        {
+          "quote": "还是由格里果利照看"
+        },
+        {
+          "quote": "他的儿子——伊万和阿列克塞"
+        }
+      ]
+    },
+    {
+      "person_a": "沃洛霍夫将军的遗孀",
+      "person_b": "阿列克塞",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "将军夫人是孩子生母的养母。",
+      "evidence": [
+        {
+          "quote": "曾经收养和抚育他们的母亲的将军夫人"
+        },
+        {
+          "quote": "正式同意两个孩子由将军夫人抚养"
+        }
+      ]
+    },
+    {
+      "person_a": "叶菲姆·彼得罗维奇·波列诺夫",
+      "person_b": "阿列克塞",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "波列诺夫出资抚育孩子，生父另有其人。",
+      "evidence": [
+        {
+          "quote": "抚育他们的费用则由他自己支付"
+        },
+        {
+          "quote": "她倒给费奥多尔·巴甫洛维奇生了两个儿子"
+        },
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        }
+      ]
+    },
+    {
+      "person_a": "阿黛拉伊达",
+      "person_b": "阿列克塞",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "两兄弟由第二位太太所生。",
+      "evidence": [
+        {
+          "quote": "这第二位太太也很年轻，名叫索菲娅·伊万诺夫娜"
+        },
+        {
+          "quote": "生了两个儿子——伊万和阿列克塞"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,165 @@
+{
+  "schema_version": "2.0",
+  "chapter": 2,
+  "title": "第二章 迟到的钟声",
+  "characters": [
+    {
+      "name": "沈遥",
+      "presence": "active"
+    },
+    {
+      "name": "叶芦",
+      "presence": "active"
+    },
+    {
+      "name": "叶舟",
+      "presence": "active"
+    },
+    {
+      "name": "沈观潮",
+      "presence": "active"
+    },
+    {
+      "name": "沈望海",
+      "presence": "mentioned"
+    }
+  ],
+  "required_relations": [
+    {
+      "person_a": "叶芦",
+      "person_b": "沈遥",
+      "label": "师徒",
+      "types": [
+        "mentor_of",
+        "teacher_student_of"
+      ],
+      "keywords": [],
+      "source": "叶芦",
+      "evidence": [
+        {
+          "quote": "叶芦是沈遥的修钟师父。"
+        }
+      ],
+      "note": "沈遥已正式拜师。"
+    },
+    {
+      "person_a": "叶芦",
+      "person_b": "叶舟",
+      "label": "姐弟",
+      "types": [
+        "elder_sibling_of"
+      ],
+      "keywords": [],
+      "source": "叶芦",
+      "evidence": [
+        {
+          "quote": "叶芦的弟弟叶舟正坐在柜台上剥菱角。"
+        }
+      ],
+      "note": "姐姐为源端。"
+    },
+    {
+      "person_a": "叶舟",
+      "person_b": "沈遥",
+      "label": "单恋",
+      "types": [
+        "romantic_interest_in"
+      ],
+      "keywords": [],
+      "source": "叶舟",
+      "evidence": [
+        {
+          "quote": "叶舟单恋沈遥已有两年。"
+        }
+      ],
+      "note": "叶舟表白，沈遥只愿做朋友。"
+    }
+  ],
+  "optional_relations": [
+    {
+      "person_a": "叶舟",
+      "person_b": "沈遥",
+      "label": "朋友",
+      "types": [
+        "friend_of"
+      ],
+      "keywords": [],
+      "evidence": [
+        {
+          "quote": "叶舟，我只把你当朋友，往后也是。"
+        }
+      ],
+      "note": "沈遥明确承认朋友关系。"
+    },
+    {
+      "person_a": "沈望海",
+      "person_b": "沈遥",
+      "label": "生父与女儿",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "沈望海",
+      "evidence": [
+        {
+          "quote": "今夜赶到内湾，正听见我女儿哭。"
+        },
+        {
+          "quote": "记她的生辰，潮时作废。沈望海。"
+        }
+      ],
+      "note": "红纸上的落款呼应前章。"
+    },
+    {
+      "person_a": "沈观潮",
+      "person_b": "沈遥",
+      "label": "养父与养女",
+      "types": [
+        "adoptive_parent_of"
+      ],
+      "keywords": [],
+      "source": "沈观潮",
+      "evidence": [
+        {
+          "quote": "她给养父打了个电话"
+        }
+      ],
+      "note": "养父在电话中回忆往事。"
+    }
+  ],
+  "forbidden_relations": [
+    {
+      "person_a": "叶芦",
+      "person_b": "叶舟",
+      "types": [
+        "mentor_of",
+        "teacher_student_of"
+      ],
+      "keywords": [],
+      "reason": "叶舟拜师未成，也没有师生关系。",
+      "evidence": [
+        {
+          "quote": "姐姐叶芦没收他做徒弟，也从没教过他修钟。"
+        }
+      ]
+    },
+    {
+      "person_a": "叶舟",
+      "person_b": "沈遥",
+      "types": [
+        "lover_of"
+      ],
+      "keywords": [],
+      "reason": "表白未获接受，双方没有成为情侣。",
+      "evidence": [
+        {
+          "quote": "叶舟单恋沈遥已有两年。"
+        },
+        {
+          "quote": "叶舟，我只把你当朋友，往后也是。"
+        }
+      ]
+    }
+  ],
+  "identity_assertions": []
+}

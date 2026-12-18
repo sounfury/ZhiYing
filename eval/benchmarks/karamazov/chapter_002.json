@@ -1,0 +1,332 @@
+{
+  "schema_version": "2.0",
+  "chapter": 2,
+  "title": "二 甩掉第一个儿子",
+  "required_relations": [
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "德米特里",
+      "label": "父子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "费奥多尔·巴甫洛维奇",
+      "evidence": [
+        {
+          "quote": "有关费奥多尔·巴甫洛维奇的这个头生儿"
+        },
+        {
+          "quote": "知道这就是他的父亲"
+        }
+      ]
+    },
+    {
+      "person_a": "阿黛拉伊达",
+      "person_b": "德米特里",
+      "label": "母子",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "阿黛拉伊达",
+      "evidence": [
+        {
+          "quote": "与阿黛拉伊达·伊万诺夫娜所生的一个孩子"
+        },
+        {
+          "quote": "才三岁的小男孩米嘉"
+        }
+      ]
+    },
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "格里果利",
+      "label": "主仆",
+      "types": [
+        "master_of"
+      ],
+      "keywords": [],
+      "source": "费奥多尔·巴甫洛维奇",
+      "evidence": [
+        {
+          "quote": "在费奥多尔·巴甫洛维奇喋喋不休地"
+        },
+        {
+          "quote": "这家的忠实的仆人格里果利"
+        }
+      ]
+    },
+    {
+      "person_a": "格里果利",
+      "person_b": "德米特里",
+      "label": "照看",
+      "types": [
+        "protector_of",
+        "benefactor_of"
+      ],
+      "keywords": [
+        "照看",
+        "照料",
+        "照护",
+        "看护",
+        "抚育",
+        "抚养"
+      ],
+      "source": "格里果利",
+      "tier": "medium",
+      "evidence": [
+        {
+          "quote": "米嘉全靠这家的忠实的仆人格里果利照料"
+        },
+        {
+          "quote": "米嘉只得待在仆人格里果利身边"
+        }
+      ],
+      "note": "仆人实际照看孩子，未提到收养或获指定为监护人。"
+    },
+    {
+      "person_a": "彼得·亚历山德罗维奇·米乌索夫",
+      "person_b": "阿黛拉伊达",
+      "label": "堂兄与堂妹",
+      "types": [
+        "elder_paternal_cousin_of"
+      ],
+      "keywords": [],
+      "source": "彼得·亚历山德罗维奇·米乌索夫",
+      "evidence": [
+        {
+          "quote": "阿黛拉伊达·伊万诺夫娜有位堂兄彼得"
+        }
+      ]
+    },
+    {
+      "person_a": "彼得·亚历山德罗维奇·米乌索夫",
+      "person_b": "德米特里",
+      "label": "监护人",
+      "types": [
+        "guardian_of"
+      ],
+      "keywords": [],
+      "source": "彼得·亚历山德罗维奇·米乌索夫",
+      "evidence": [
+        {
+          "quote": "彼得·亚历山德罗维奇把这件事办得挺利索"
+        },
+        {
+          "quote": "甚至被指定为孩子的监护人"
+        },
+        {
+          "quote": "米嘉果然由他的堂舅领走了"
+        }
+      ]
+    },
+    {
+      "person_a": "米嘉的外公",
+      "person_b": "阿黛拉伊达",
+      "label": "父女",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "米嘉的外公",
+      "evidence": [
+        {
+          "quote": "他的外公——阿黛拉伊达·伊万诺夫娜的父亲"
+        }
+      ]
+    },
+    {
+      "person_a": "米嘉的外公",
+      "person_b": "德米特里",
+      "label": "外公与外孙",
+      "types": [
+        "maternal_grandparent_of"
+      ],
+      "keywords": [],
+      "source": "米嘉的外公",
+      "evidence": [
+        {
+          "quote": "他的外公——阿黛拉伊达·伊万诺夫娜的父亲"
+        }
+      ]
+    },
+    {
+      "person_a": "米嘉的外婆",
+      "person_b": "德米特里",
+      "label": "外婆与外孙",
+      "types": [
+        "maternal_grandparent_of"
+      ],
+      "keywords": [],
+      "source": "米嘉的外婆",
+      "evidence": [
+        {
+          "quote": "他那移居莫斯科的遗孀——米嘉的外婆"
+        }
+      ]
+    }
+  ],
+  "optional_relations": [
+    {
+      "person_a": "米嘉的外公",
+      "person_b": "米嘉的外婆",
+      "label": "外祖父母曾为夫妻",
+      "types": [
+        "spouse_of",
+        "ex_spouse_of"
+      ],
+      "keywords": [],
+      "evidence": [
+        {
+          "quote": "他的外公——阿黛拉伊达·伊万诺夫娜的父亲"
+        },
+        {
+          "quote": "他那移居莫斯科的遗孀——米嘉的外婆"
+        }
+      ]
+    },
+    {
+      "person_a": "米嘉的外婆",
+      "person_b": "阿黛拉伊达",
+      "label": "母女",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "source": "米嘉的外婆",
+      "evidence": [
+        {
+          "quote": "他的外公——阿黛拉伊达·伊万诺夫娜的父亲"
+        },
+        {
+          "quote": "他那移居莫斯科的遗孀——米嘉的外婆"
+        }
+      ]
+    },
+    {
+      "person_a": "彼得·亚历山德罗维奇·米乌索夫",
+      "person_b": "德米特里",
+      "label": "堂舅与外甥",
+      "types": [],
+      "keywords": [
+        "堂舅",
+        "堂外甥"
+      ],
+      "source": "彼得·亚历山德罗维奇·米乌索夫",
+      "evidence": [
+        {
+          "quote": "阿黛拉伊达·伊万诺夫娜有位堂兄彼得"
+        },
+        {
+          "quote": "米嘉果然由他的堂舅领走了"
+        }
+      ],
+      "note": "彼得是母亲的堂兄，不能据此标成母亲的亲兄弟。"
+    },
+    {
+      "person_a": "彼得·亚历山德罗维奇·米乌索夫",
+      "person_b": "费奥多尔·巴甫洛维奇",
+      "label": "相识",
+      "types": [
+        "acquaintance_of",
+        "interacts_with"
+      ],
+      "keywords": [],
+      "evidence": [
+        {
+          "quote": "于是他第一次认识了费奥多尔·巴甫洛维奇"
+        }
+      ]
+    },
+    {
+      "person_a": "费奥多尔·巴甫洛维奇",
+      "person_b": "阿黛拉伊达",
+      "label": "曾为夫妻",
+      "types": [
+        "spouse_of",
+        "ex_spouse_of"
+      ],
+      "keywords": [],
+      "evidence": [
+        {
+          "quote": "与阿黛拉伊达·伊万诺夫娜所生的一个孩子"
+        },
+        {
+          "quote": "做丈夫的感情受到伤害"
+        }
+      ]
+    }
+  ],
+  "forbidden_relations": [
+    {
+      "person_a": "格里果利",
+      "person_b": "德米特里",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "格里果利照看米嘉，生父是费奥多尔。",
+      "evidence": [
+        {
+          "quote": "米嘉全靠这家的忠实的仆人格里果利照料"
+        },
+        {
+          "quote": "有关费奥多尔·巴甫洛维奇的这个头生儿"
+        }
+      ]
+    },
+    {
+      "person_a": "彼得·亚历山德罗维奇·米乌索夫",
+      "person_b": "德米特里",
+      "types": [
+        "parent_of"
+      ],
+      "keywords": [],
+      "reason": "堂舅获指定为监护人。",
+      "evidence": [
+        {
+          "quote": "米嘉果然由他的堂舅领走了"
+        },
+        {
+          "quote": "甚至被指定为孩子的监护人"
+        }
+      ]
+    },
+    {
+      "person_a": "彼得·亚历山德罗维奇·米乌索夫",
+      "person_b": "阿黛拉伊达",
+      "types": [
+        "parent_of",
+        "elder_sibling_of",
+        "sibling_of"
+      ],
+      "keywords": [],
+      "reason": "堂兄妹不能标成亲兄妹或父女。",
+      "evidence": [
+        {
+          "quote": "阿黛拉伊达·伊万诺夫娜有位堂兄彼得"
+        }
+      ]
+    },
+    {
+      "person_a": "彼得·亚历山德罗维奇·米乌索夫",
+      "person_b": "德米特里",
+      "types": [
+        "elder_paternal_cousin_of",
+        "elder_cousin_of",
+        "cousin_of"
+      ],
+      "keywords": [],
+      "reason": "彼得与米嘉隔一辈，堂兄妹关系发生在彼得与米嘉母亲之间。",
+      "evidence": [
+        {
+          "quote": "阿黛拉伊达·伊万诺夫娜有位堂兄彼得"
+        },
+        {
+          "quote": "米嘉果然由他的堂舅领走了"
+        }
+      ]
+    }
+  ]
+}
