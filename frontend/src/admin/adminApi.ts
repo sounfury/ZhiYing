@@ -3,7 +3,7 @@ import { apiFetch, readError, request } from '../api'
 
 /** 未配置时 providerId 为 null、model 为空串 */
 export type ModelSetting = { callPoint: 'READING' | 'POST_PROCESS' | 'AFFILIATION'; providerId: string | null; model: string; thinking: boolean; configured: boolean }
-export type ThinkingStyle = 'DEEPSEEK' | 'ENABLE_THINKING' | 'NONE'
+export type ThinkingStyle = 'AUTO' | 'REASONING_EFFORT' | 'DEEPSEEK' | 'ENABLE_THINKING' | 'NONE'
 export type ModelProvider = { id: string; name: string; baseUrl: string; thinkingStyle: ThinkingStyle; keyHint: string }
 export type ProviderDraft = { name: string; baseUrl: string; apiKey: string; thinkingStyle: ThinkingStyle }
 export type UsageDashboard = {
@@ -13,7 +13,9 @@ export type UsageDashboard = {
 }
 export type UserUsage = { userId: string; username: string; chars: number; tokens: number; books: number }
 export type BookUsage = { itemId: string; username: string; title: string; tokens: number }
-export type ProbeReport = { model: string; thinking: string; passed: boolean; checks: { check: string; passed: boolean; elapsedMs: number; failure: string | null; detail: string }[] }
+export type ProbeUsage = { input: number; output: number; total: number }
+export type ProbeCheckItem = { check: string; passed: boolean; elapsedMs: number; failure: string | null; detail: string; usage?: ProbeUsage | null }
+export type ProbeReport = { model: string; thinking: string; passed: boolean; checks: ProbeCheckItem[] }
 
 export const getDailyUsage = () => request<UsageDashboard>('/api/admin/usage/daily?days=30')
 export const getUserUsage = () => request<UserUsage[]>('/api/admin/usage/users')
