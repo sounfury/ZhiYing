@@ -9,10 +9,12 @@ import com.zhiying.application.analyze.run.StoredExtraction
 import com.zhiying.application.analyze.run.TaskStatus
 import com.zhiying.domain.extraction.ChapterExtraction
 import com.zhiying.domain.library.Chapter
-import com.zhiying.domain.library.EvidenceRef
-import com.zhiying.domain.relations.Direction
-import com.zhiying.domain.relations.SemanticVerdict
-import com.zhiying.domain.relations.TypeReference
+import com.zhiying.domain.library.TextSpan
+import com.zhiying.domain.relations.BuiltInRelationTypes
+import com.zhiying.domain.relations.Orientation
+import com.zhiying.domain.revision.AnalysisRevision
+import com.zhiying.domain.v2.LocalNameKind
+import com.zhiying.domain.v2.LocalVerdict
 
 /** 载荷构造；返回有序 Map，由 Jackson 序列化成 JSON。 */
 internal object AnalysisPayloads {
@@ -135,12 +137,13 @@ internal object AnalysisPayloads {
     }
 
     /**
-     * 章抽取结果。[chapter] 用于把引文区间还原成原文；analysis_status 在读章有警告时为 partial。
+     * 章抽取结果。[chapter] 用于把引文区间还原成原文；[revision] 提供局部人物到全书 ID 的映射及本书新类型。
      */
     fun extraction(
         order: Int,
         stored: StoredExtraction,
         chapter: Chapter,
+        revision: AnalysisRevision? = null,
     ): Map<String, Any?> {
         val x = stored.extraction
         return linkedMapOf(
@@ -152,95 +155,85 @@ internal object AnalysisPayloads {
             "prompt_version" to x.provenance.promptVersion,
             "analysis_status" to if (stored.warnings.isEmpty()) "complete" else "partial",
             "warnings" to stored.warnings,
-            "summary" to x.summary.text,
-            "persons" to persons(x),
-            "relations" to relations(x, chapter),
+            "summary" to x.summary,
+            "persons" to persons(x, revision),
+            "relations" to relations(x, chapter, revision),
             "interactions" to
-                x.interactions.map { i ->
-                    mapOf(
-                        "id" to i.id.value,
-                        "participants" to i.participants.map { it.key },
-                        "description" to i.description,
-                        "evidence" to evidence(i.evidence, chapter),
-                    )
+                x.chunks.flatMap { chunk ->
+                    chunk.interactions.mapIndexed { index, interaction ->
+                        mapOf(
+                            "id" to "${chunk.chunkId}:i${index + 1}",
+                            "participants" to listOf(interaction.personARef, interaction.personBRef),
+                            "description" to interaction.note,
+                            "evidence" to evidence(interaction.note, interaction.quotes, chapter),
+                        )
+                    }
                 },
         )
     }
 
-    /** 局部人物：名称（含种类与依据）与身份主张合并成一条。 */
-    private fun persons(x: ChapterExtraction): List<Map<String, Any?>> =
-        x.claims.map { claim ->
+    private fun persons(
+        x: ChapterExtraction,
+        revision: AnalysisRevision?,
+    ): List<Map<String, Any?>> =
+        x.chunks.flatMap { it.entities }.map { person ->
+            val mappedId = revision?.localPersonRefs?.get(person.ref)?.value
             linkedMapOf(
-                "local_id" to claim.person.key,
-                "existing_person_id" to claim.existing?.value,
-                "basis" to claim.basis,
-                "profile" to claim.profile,
-                "gender" to claim.gender.name.lowercase(),
-                "importance" to claim.importance?.name?.lowercase(),
-                "names" to
-                    x.mentions.filter { it.person == claim.person }.map {
-                        mapOf("name" to it.name, "kind" to (it.stableKind?.name?.lowercase() ?: "context_only"), "basis" to it.basis)
-                    },
+                "local_id" to person.ref,
+                "existing_person_id" to mappedId,
+                "basis" to person.role.orEmpty(),
+                "profile" to person.role,
+                "gender" to person.gender.name.lowercase(),
+                "importance" to null,
+                "names" to person.names.map {
+                    val kind = when (it.kind) {
+                        LocalNameKind.CONTEXT -> "context_only"
+                        LocalNameKind.APPELLATION -> "stable_appellation"
+                        else -> it.kind.name.lowercase()
+                    }
+                    mapOf("name" to it.name, "kind" to kind, "basis" to person.role.orEmpty())
+                },
             )
         }
 
-    /** 关系候选连同章内首次判断。 */
     private fun relations(
         x: ChapterExtraction,
         chapter: Chapter,
-    ): List<Map<String, Any?>> =
-        x.candidates.map { c ->
-            val assessment = x.firstAssessmentOf(c.id)
-            val verdict = assessment.verdict
-            linkedMapOf(
-                "id" to c.id.value,
-                "source" to c.source.key,
-                "target" to c.target.key,
-                "type" to typeEntry(c.type),
-                "description" to c.description,
-                "evidence" to c.evidence.map { evidence(it, chapter) },
-                "verdict" to
-                    when (verdict) {
-                        SemanticVerdict.Supported -> "supported"
-                        is SemanticVerdict.Undetermined -> "undetermined"
-                        SemanticVerdict.Refuted -> "refuted"
-                    },
-                "undetermined_reason" to (verdict as? SemanticVerdict.Undetermined)?.reason?.name?.lowercase(),
-                "assessment_basis" to assessment.basis,
-            )
-        }
-
-    /** 类型引用：已知类型给 ID，新类型给建议内容。 */
-    private fun typeEntry(type: TypeReference): Map<String, Any?> =
-        when (type) {
-            is TypeReference.Known -> {
-                mapOf("type_id" to type.id.value)
-            }
-
-            is TypeReference.Proposed -> {
-                val p = type.proposal
-                val directed = p.direction as? Direction.Directed
+        revision: AnalysisRevision?,
+    ): List<Map<String, Any?>> {
+        val library = revision?.types ?: BuiltInRelationTypes.library()
+        return x.chunks.flatMap { it.relations }.map { rel ->
+            val match = library.match(rel.term)
+            val reversed = match?.orientation == Orientation.REVERSED
+            val type = if (match != null) {
+                mapOf("type_id" to match.type.id.value)
+            } else {
                 mapOf(
-                    "new_type" to
-                        mapOf(
-                            "name" to p.name,
-                            "definition" to p.definition,
-                            "hardness" to p.hardness.name.lowercase(),
-                            "directed" to (directed != null),
-                            "source_role" to directed?.sourceRole,
-                            "target_role" to directed?.targetRole,
-                        ),
+                    "new_type" to mapOf(
+                        "name" to rel.term, "definition" to rel.note, "hardness" to "medium",
+                        "directed" to (rel.directedHint ?: false), "source_role" to null, "target_role" to null,
+                    ),
                 )
             }
+            val uncertain = rel.verdict == LocalVerdict.UNCERTAIN
+            linkedMapOf(
+                "id" to rel.id,
+                "source" to if (reversed) rel.ofRef else rel.personRef,
+                "target" to if (reversed) rel.personRef else rel.ofRef,
+                "type" to type,
+                "description" to rel.note,
+                "evidence" to listOf(evidence(rel.note, rel.quotes, chapter)),
+                "verdict" to if (uncertain) "undetermined" else rel.verdict.name.lowercase(),
+                "undetermined_reason" to if (uncertain) "insufficient_context" else null,
+                "assessment_basis" to rel.note,
+                "change" to rel.change.name.lowercase(),
+            )
         }
+    }
 
-    /** 一项依据：说明加还原后的原文片段。 */
-    private fun evidence(
-        e: EvidenceRef,
-        chapter: Chapter,
-    ): Map<String, Any?> =
+    private fun evidence(note: String, quotes: List<TextSpan>, chapter: Chapter): Map<String, Any?> =
         mapOf(
-            "note" to e.note,
-            "quotes" to e.quotes.map { mapOf("start" to it.start, "end" to it.end, "text" to chapter.read(it)) },
+            "note" to note,
+            "quotes" to quotes.map { mapOf("start" to it.start, "end" to it.end, "text" to chapter.read(it)) },
         )
 }

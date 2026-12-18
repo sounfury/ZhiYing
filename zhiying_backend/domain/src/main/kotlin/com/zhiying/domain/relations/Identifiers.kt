@@ -1,3 +1,4 @@
+// 关系类型、候选与记录的稳定标识。
 package com.zhiying.domain.relations
 
 /** 关系类型的稳定身份。 */
@@ -13,14 +14,6 @@ value class RelationTypeId(val value: String) {
 value class CandidateId(val value: String) {
     init {
         require(value.isNotBlank()) { "关系候选 ID 不能为空" }
-    }
-}
-
-/** 交流观察的身份。 */
-@JvmInline
-value class InteractionId(val value: String) {
-    init {
-        require(value.isNotBlank()) { "交流观察 ID 不能为空" }
     }
 }
 

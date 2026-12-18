@@ -3,7 +3,9 @@ package com.zhiying.infrastructure.persistence.revision
 
 import com.zhiying.application.graphquery.RevisionStore
 import com.zhiying.application.removal.BookDataEraser
+import com.zhiying.domain.extraction.ExtractionId
 import com.zhiying.domain.library.BookId
+import com.zhiying.domain.library.ChapterId
 import com.zhiying.domain.revision.AnalysisRevision
 import com.zhiying.domain.revision.RevisionId
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -35,12 +37,13 @@ class SqliteRevisionStore(
             .update()
     }
 
-    /** 短事务内校验版本归属后切换指针。 */
+    /** 短事务内校验版本归属后切换指针，并显式固化本次使用的章抽取集合。 */
     override fun publish(
         bookId: BookId,
         revision: RevisionId,
+        extractionIds: Map<ChapterId, ExtractionId>,
     ) {
-        transactions.executeWithoutResult { switchPointer(bookId, revision) }
+        transactions.executeWithoutResult { switchPointer(bookId, revision, extractionIds) }
     }
 
     /** 短事务内先比对当前指针，一致才切换。 */
@@ -48,20 +51,22 @@ class SqliteRevisionStore(
         bookId: BookId,
         revision: RevisionId,
         expected: RevisionId?,
+        extractionIds: Map<ChapterId, ExtractionId>,
     ): Boolean =
         transactions.execute {
             if (publishedId(bookId) != expected) {
                 false
             } else {
-                switchPointer(bookId, revision)
+                switchPointer(bookId, revision, extractionIds)
                 true
             }
         } ?: false
 
-    /** 校验版本存在且属于该书，然后插入或更新该书的已发布指针。 */
+    /** 校验版本存在且属于该书，显式写入 revision_extraction，然后插入或更新该书的已发布指针。 */
     private fun switchPointer(
         bookId: BookId,
         revision: RevisionId,
+        extractionIds: Map<ChapterId, ExtractionId>,
     ) {
         val owner =
             jdbc
@@ -72,12 +77,11 @@ class SqliteRevisionStore(
                 .orElse(null)
         require(owner == bookId.value) { "结果版本 ${revision.value} 不存在或不属于书 ${bookId.value}" }
         val analyzed = requireNotNull(find(revision)).analyzedChapters
-        analyzed.forEach { chapter ->
+        for ((chapter, extractionId) in extractionIds) {
+            if (chapter !in analyzed) continue
             jdbc
-                .sql(
-                    "INSERT OR IGNORE INTO revision_extraction (revision_id, chapter_id, extraction_id) " +
-                        "SELECT ?, chapter_id, extraction_id FROM chapter_extraction_current WHERE chapter_id = ?",
-                ).params(revision.value, chapter.value)
+                .sql("INSERT OR IGNORE INTO revision_extraction (revision_id, chapter_id, extraction_id) VALUES (?, ?, ?)")
+                .params(revision.value, chapter.value, extractionId.value)
                 .update()
         }
         jdbc

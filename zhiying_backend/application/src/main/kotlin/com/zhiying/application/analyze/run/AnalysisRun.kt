@@ -61,9 +61,18 @@ class AnalysisRun(
     /** 任务 ID。 */
     val id: TaskId = initial.id
 
-    /** 请求取消：之后不再启动新的阅读单元，进行中的模型调用在下次请求前停止。 */
-    fun requestCancel() {
+    /** 取消与最终发布互斥，已结束的任务不再接受取消。 */
+    fun requestCancel(): Boolean = synchronized(lock) {
+        if (!task.active) return false
         cancelRequested = true
+        emit(AnalysisEventKind.PROGRESS, task, null)
+        true
+    }
+
+    fun publishUnlessCancelled(publish: () -> Unit) {
+        synchronized(lock) {
+            if (!cancelRequested) publish()
+        }
     }
 
     /** 切换阶段并广播。 */

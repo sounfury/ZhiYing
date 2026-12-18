@@ -1,5 +1,5 @@
 // 单次模型请求的统一执行入口：并发限制、预算与取消检查、按执行政策重试、用量与耗时统计、失败归类。
-// 工具循环执行器与结构化调用执行器都经由它发请求；它不理解业务，也不决定重试之外的任何流程。
+// 四个分析调用点共用相同的请求策略。
 package com.zhiying.infrastructure.llm
 
 import com.zhiying.application.diagnostics.ModelFailure
@@ -18,13 +18,15 @@ import java.util.concurrent.Semaphore
 /**
  * 单次请求的差异化设置。
  *
- * 入参：[provider] 服务商 ID；[model] 模型名；[thinking] 是否开启思考模式；[tools] 本次请求携带的工具定义。
+ * 入参：[provider] 服务商 ID；[model] 模型名；[thinking] 是否开启思考模式；[tools] 本次请求携带的工具定义；
+ * [providerVersion] 任务启动时冻结的服务商连接版本（可选）。
  */
 data class CallSpec(
     val model: String,
     val thinking: Boolean = false,
     val tools: List<ToolCallback> = emptyList(),
     val provider: String,
+    val providerVersion: String? = null,
 )
 
 /** 一次执行内的累计统计器；同一次执行中的多次请求（含重试）都累加到这里。非线程安全，一次执行一个。 */
@@ -102,20 +104,16 @@ class ModelInvoker(
     ): InvokeResult {
         val provider =
             try {
-                providers.of(spec.provider)
+                providers.of(spec.provider, spec.providerVersion)
             } catch (e: Exception) {
                 return InvokeResult.Failed(ModelFailure.AUTHENTICATION, e.message ?: "模型服务商不可用")
             }
         val prompt = Prompt(messages, optionsOf(spec, provider))
         var retries = 0
         while (true) {
-            // 流程：取消检查 → 预算预留 → 带并发许可发请求 → 成功则记用量返回；可重试失败则退避后再来
+            // 流程：先快速检查取消 → 获取并发许可 → 拿到许可后再次检查取消再预占预算并发送 → 退避在许可外进行
             if (control.cancel.isCancelled()) return InvokeResult.Failed(ModelFailure.CANCELLED, "任务已取消")
-            if (!control.budget.tryReserve()) {
-                return InvokeResult.Failed(ModelFailure.BUDGET_EXHAUSTED, "请求数或 token 预算已耗尽")
-            }
-            meter.requestSent()
-            val attempt = attemptOnce(provider, prompt)
+            val attempt = attemptOnce(provider, prompt, control, meter)
             if (attempt is Attempt.Ok) {
                 val usage = usageOf(attempt.response)
                 meter.addUsage(usage)
@@ -127,23 +125,32 @@ class ModelInvoker(
                 return InvokeResult.Failed(failed.failure, failed.message)
             }
             retries++
-            if (!sleepBackoff(retries)) return InvokeResult.Failed(ModelFailure.CANCELLED, "重试等待期间被中断")
+            if (!sleepBackoff(retries, control)) return InvokeResult.Failed(ModelFailure.CANCELLED, "重试等待期间已取消")
         }
     }
 
-    /** 在并发许可内发一次请求，异常归类后返回，不外抛。 */
+    /** 在并发许可内先重检取消并预留预算，再发一次请求，避免取消后等待许可的线程真正发出模型请求。 */
     private fun attemptOnce(
         provider: ProviderModel,
         prompt: Prompt,
+        control: ModelCallControl,
+        meter: CallMeter,
     ): Attempt {
         try {
             permits.acquire()
-        } catch (e: InterruptedException) {
+        } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             return Attempt.Err(ModelFailure.CANCELLED, "等待并发许可时被中断")
         }
         return try {
-            Attempt.Ok(provider.chatModel.call(prompt))
+            if (control.cancel.isCancelled()) {
+                Attempt.Err(ModelFailure.CANCELLED, "任务已取消")
+            } else if (!control.budget.tryReserve()) {
+                Attempt.Err(ModelFailure.BUDGET_EXHAUSTED, "请求数或 token 预算已耗尽")
+            } else {
+                meter.requestSent()
+                Attempt.Ok(provider.chatModel.call(prompt))
+            }
         } catch (e: Exception) {
             Attempt.Err(classifyFailure(e), e.message ?: e.javaClass.name)
         } finally {
@@ -151,17 +158,22 @@ class ModelInvoker(
         }
     }
 
-    /** 指数退避等待；被中断返回 false。 */
-    private fun sleepBackoff(retries: Int): Boolean {
+    /** 指数退避等待；被中断或取消返回 false。 */
+    private fun sleepBackoff(retries: Int, control: ModelCallControl): Boolean {
         val base = policy.retryBaseDelay.toMillis()
-        val delay = minOf(base shl (retries - 1).coerceAtMost(MAX_SHIFT), policy.retryMaxDelay.toMillis())
-        return try {
-            Thread.sleep(delay)
-            true
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            false
+        var remaining = minOf(base shl (retries - 1).coerceAtMost(MAX_SHIFT), policy.retryMaxDelay.toMillis())
+        while (remaining > 0) {
+            if (control.cancel.isCancelled()) return false
+            val step = minOf(remaining, CANCEL_POLL_MILLIS)
+            try {
+                Thread.sleep(step)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+            remaining -= step
         }
+        return !control.cancel.isCancelled()
     }
 
     /** 由任务快照构造选项，携带工具定义，工具由调用方执行。 */
@@ -207,5 +219,8 @@ class ModelInvoker(
 
         /** 退避位移上限，防止溢出。 */
         const val MAX_SHIFT = 20
+
+        /** 退避等待期间检查取消的步长（毫秒）。 */
+        const val CANCEL_POLL_MILLIS = 50L
     }
 }

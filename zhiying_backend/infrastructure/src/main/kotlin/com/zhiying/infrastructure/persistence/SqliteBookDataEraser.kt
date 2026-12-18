@@ -12,7 +12,7 @@ import org.springframework.transaction.support.TransactionTemplate
  * [BookDataEraser] 的 SQLite 实现。
  *
  * 分析与版本表不对书表建外键，须逐表按 book_id 删除；先删引用方再删被引用方（发布指针 → 版本、当前指针 → 抽取）。
- * 书表删除后章节与正文由外键级联删除。类型语义缓存与具体书无关，不删。
+ * 书表删除后章节与正文由外键级联删除。
  */
 @Repository
 class SqliteBookDataEraser(

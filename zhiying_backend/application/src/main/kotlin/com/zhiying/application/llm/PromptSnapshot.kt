@@ -1,4 +1,4 @@
-// 七处系统提示的默认定义与任务快照；覆盖文本按内容定版，参数仅在快照内渲染。
+// 四处系统提示的默认定义与任务快照；覆盖文本按内容定版，参数仅在快照内渲染。
 package com.zhiying.application.llm
 
 import java.security.MessageDigest
@@ -25,11 +25,11 @@ class PromptSnapshot(
         defaults.mapValues { (key, default) ->
             val base = overrides[key]?.let { text -> PromptDefinition(text, "custom:${hash(text)}") } ?: default
             val keys = when (key) {
-                "reading" -> listOf("read_window_chars")
+                "reading" -> listOf("chunk_max_chars")
                 "affiliation" -> listOf("min_groups", "max_groups")
                 else -> emptyList()
             }
-            if (keys.any { parameters.getValue(it) != defaultParameters.getValue(it) }) {
+            if (keys.isNotEmpty()) {
                 val values = keys.joinToString("\n") { "$it=${parameters.getValue(it)}" }
                 PromptDefinition(base.text, "${base.version}/params:${hash(values)}")
             } else {

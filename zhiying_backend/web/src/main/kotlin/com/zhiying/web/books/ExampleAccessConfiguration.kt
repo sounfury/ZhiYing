@@ -39,7 +39,8 @@ class ExampleAccessConfiguration(
                         val token = request.cookies?.firstOrNull { it.name == "zhiying_session" }?.value
                         val user = accounts.currentUser(token)
                         if (user != null) request.setAttribute("user", user)
-                        val route = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) as String
+                        val route = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) as? String
+                            ?: throw AppException(ErrorCode.NOT_FOUND)
                         if (route.startsWith("/api/auth/")) return true
                         if (token != null && user == null) throw AppException(ErrorCode.UNAUTHENTICATED, "登录已过期，请重新登录")
                         if (route.startsWith("/api/admin/") || route.startsWith("/api/eval/") || route.startsWith("/api/diagnostics")) {
@@ -60,7 +61,7 @@ class ExampleAccessConfiguration(
                             return true
                         }
                         @Suppress("UNCHECKED_CAST")
-                        val variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE) as Map<String, String>
+                        val variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE) as? Map<String, String> ?: emptyMap()
                         val id = variables["bookId"]?.let(::BookId) ?: throw AppException(ErrorCode.NOT_FOUND)
                         val suffix = route.removePrefix("/api/books/{bookId}")
                         if (suffix == "/feedback") {

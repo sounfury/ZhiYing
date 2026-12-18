@@ -27,7 +27,7 @@ class ForkBook(
         // TXT 沿用当前分章方案，章序才能与被复制的章抽取对上
         val parsed = importer.parse(item.originalName, sources.read(current.source), current.splitRule)
         val (book, chapters) = importer.prepare(item.originalName, current.source, parsed)
-        val copied = if (clear) emptyList() else extractions.listCurrent(item.bookId)
+        val copied = if (clear) emptyList() else extractions.listPublished(item.bookId)
         shelves.fork(item, book, chapters, copied, pending = !clear)
         return book.book.id
     }

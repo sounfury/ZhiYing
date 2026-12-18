@@ -1,4 +1,4 @@
-// 账号配置装配与首次启动：创建管理员，并将已有无归属测试书归入该账号。
+// 账号配置装配与首次启动：创建管理员。
 package com.zhiying.infrastructure.config
 
 import com.zhiying.application.account.AccountSettings

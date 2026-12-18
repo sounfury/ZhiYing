@@ -98,23 +98,49 @@ class Feedbacks(
             val itemId = feedback.itemId?.let(::BookId)
             val slug = itemId?.takeIf(examples::isPublished)?.let(examples::slug)
             val current = if (slug != null) revisions.findPublished(items.resultBookId(itemId)) else null
-            val exists =
-                when (feedback.targetKind) {
-                    FeedbackTarget.PERSON -> {
-                        current?.persons?.any { it.id.value == feedback.targetRef } == true
-                    }
-
-                    FeedbackTarget.RELATION -> {
-                        current?.facts()?.any {
-                            "${it.key.first.value}/${it.key.second.value}/${it.key.type.value}" == feedback.targetRef
-                        } == true
-                    }
-
-                    else -> {
-                        false
-                    }
-                }
+            val exists = targetExists(feedback, current)
             AdminFeedback(feedback, slug, exists)
         }
+    }
+
+    /** 跨版本定位时同时核对目标身份，防止旧反馈指向重跑后的另一人物。 */
+    private fun targetExists(
+        feedback: Feedback,
+        current: com.zhiying.domain.revision.AnalysisRevision?,
+    ): Boolean {
+        if (current == null) return false
+        val sameRevision = feedback.revisionId == current.id.value
+        val label = feedback.targetLabel?.trim().orEmpty()
+        return when (feedback.targetKind) {
+            FeedbackTarget.PERSON -> personTargetExists(current, feedback.targetRef, label, sameRevision)
+            FeedbackTarget.RELATION -> relationTargetExists(current, feedback.targetRef, label, sameRevision)
+            else -> false
+        }
+    }
+
+    private fun personTargetExists(
+        current: com.zhiying.domain.revision.AnalysisRevision,
+        targetRef: String?,
+        label: String,
+        sameRevision: Boolean,
+    ): Boolean {
+        val person = current.persons.firstOrNull { it.id.value == targetRef } ?: return false
+        return sameRevision || label.isEmpty() || label in person.names
+    }
+
+    private fun relationTargetExists(
+        current: com.zhiying.domain.revision.AnalysisRevision,
+        targetRef: String?,
+        label: String,
+        sameRevision: Boolean,
+    ): Boolean {
+        val fact =
+            current.facts().firstOrNull {
+                "${it.key.first.value}/${it.key.second.value}/${it.key.type.value}" == targetRef
+            } ?: return false
+        if (sameRevision || label.isEmpty()) return true
+        val first = current.personsById[fact.key.first] ?: return false
+        val second = current.personsById[fact.key.second] ?: return false
+        return first.names.any { it in label } && second.names.any { it in label }
     }
 }

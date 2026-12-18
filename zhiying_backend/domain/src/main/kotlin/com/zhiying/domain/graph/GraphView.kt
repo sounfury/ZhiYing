@@ -14,6 +14,8 @@ import com.zhiying.domain.relations.RelationKey
 import com.zhiying.domain.relations.RelationType
 import com.zhiying.domain.relations.Wording
 import com.zhiying.domain.revision.RevisionId
+import com.zhiying.domain.v2.RelationChange
+import com.zhiying.domain.v2.TimelinePoint
 
 /**
  * 一种关系在图上的标签：同一规范键下全部准入记录汇总后的展示单元。
@@ -30,6 +32,9 @@ data class RelationLabel(
     val occurrences: List<OccurrenceId>,
     val score: Double,
     val wording: Wording,
+    val latestChange: RelationChange? = null,
+    val focusChange: RelationChange? = null,
+    val matchingKeys: Set<RelationKey> = setOf(key),
 ) {
     /** 箭头起点：标签称谓所指的人（「from 是 to 的 label」）；无向关系为规范键的第一人。 */
     val from: PersonId get() = wording.from
@@ -55,6 +60,8 @@ data class GraphEdge(
     val second: PersonId,
     val labels: List<RelationLabel>,
     val folded: List<RelationLabel>,
+    val timeline: List<TimelinePoint> = emptyList(),
+    val latestChange: RelationChange? = null,
 )
 
 /**

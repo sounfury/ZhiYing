@@ -10,6 +10,7 @@ import com.zhiying.domain.library.EvidenceRef
 import com.zhiying.domain.relations.RelationFact
 import com.zhiying.domain.relations.RelationOccurrence
 import com.zhiying.domain.relations.RelationTypeLibrary
+import com.zhiying.domain.v2.RelationArc
 
 /** 结果版本的身份。 */
 @JvmInline
@@ -41,6 +42,8 @@ class AnalysisRevision(
     val chapterOrder: Map<ChapterId, Int> = emptyMap(),
     val methodVersion: String? = null,
     val fullBook: Boolean = false,
+    val timelines: List<RelationArc> = emptyList(),
+    val localPersonRefs: Map<String, PersonId> = emptyMap(),
 ) {
     /** 按 ID 索引的人物。 */
     val personsById: Map<PersonId, Person> = persons.associateBy { it.id }
@@ -50,11 +53,17 @@ class AnalysisRevision(
         requireReferencesKnown()
     }
 
-    /** 只有当前方法成功发布的完整整书结果可复用；旧结果缺少标记时自然不命中。 */
+    /** 只有当前方法成功发布的完整整书结果可复用。 */
     fun reusableFor(currentMethod: String): Boolean = fullBook && methodVersion == currentMethod
 
     fun withMethod(method: String, full: Boolean): AnalysisRevision = AnalysisRevision(
-        id, bookId, analyzedChapters, persons, types, occurrences, affiliations, appearances, chapterOrder, method, full,
+        id, bookId, analyzedChapters, persons, types, occurrences, affiliations, appearances,
+        chapterOrder, method, full, timelines, localPersonRefs,
+    )
+
+    fun withAffiliations(groups: Affiliations): AnalysisRevision = AnalysisRevision(
+        id, bookId, analyzedChapters, persons, types, occurrences, groups, appearances,
+        chapterOrder, methodVersion, fullBook, timelines, localPersonRefs,
     )
 
     /** 分叉首次重跑的只读上下文：身份和类型不变，所有章节来源重定位到新书。 */
@@ -80,6 +89,8 @@ class AnalysisRevision(
             chapterOrder = chapterOrder.entries.associate { chapters.getValue(it.key) to it.value },
             methodVersion = methodVersion,
             fullBook = fullBook,
+            timelines = timelines,
+            localPersonRefs = localPersonRefs,
         )
     }
 
@@ -98,7 +109,8 @@ class AnalysisRevision(
     /** 校验关系、成员与出场引用的人物、类型、章节都在本版本之内。 */
     private fun requireReferencesKnown() {
         val unknownPersons = occurrences.flatMap { listOf(it.key.first, it.key.second) } +
-            affiliations.memberships.map { it.person } + appearances.keys - personsById.keys
+            timelines.flatMap { listOf(it.personA, it.personB) } +
+            affiliations.memberships.map { it.person } + appearances.keys + localPersonRefs.values - personsById.keys
         require(unknownPersons.isEmpty()) { "引用了本版本之外的人物: ${unknownPersons.map { it.value }.distinct()}" }
         require(occurrences.all { types[it.key.type] != null }) { "关系记录引用了类型库之外的类型" }
         val chapters = occurrences.map { it.chapterId } + appearances.values.flatten()

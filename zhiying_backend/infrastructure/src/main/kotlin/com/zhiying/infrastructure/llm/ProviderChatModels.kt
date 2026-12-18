@@ -4,6 +4,7 @@ package com.zhiying.infrastructure.llm
 import com.zhiying.application.error.AppException
 import com.zhiying.application.error.ErrorCode
 import com.zhiying.application.llm.ModelCatalog
+import com.zhiying.application.llm.ProviderConnectionPinner
 import com.zhiying.application.llm.ThinkingStyle
 import com.zhiying.infrastructure.persistence.SqliteModelProviderStore
 import org.springframework.ai.chat.model.ChatModel
@@ -15,7 +16,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
 
 /** 一个服务商的对话模型与其思考参数写法。 */
 class ProviderModel(
@@ -26,14 +27,35 @@ class ProviderModel(
 @Component
 class ProviderChatModels(
     private val store: SqliteModelProviderStore,
-) : ModelCatalog {
-    private val cache = ConcurrentHashMap<String, Pair<String, ProviderModel>>()
+) : ModelCatalog,
+    ProviderConnectionPinner {
+    private val pinned: MutableMap<String, ProviderModel> =
+        Collections.synchronizedMap(
+            object : LinkedHashMap<String, ProviderModel>(MAX_PINNED_VERSIONS, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ProviderModel>): Boolean = size > MAX_PINNED_VERSIONS
+            },
+        )
     private val http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build()
 
-    /** 取服务商的对话模型；后台服务商被修改后按新连接重建。服务商不存在抛 NOT_FOUND。 */
-    fun of(providerId: String): ProviderModel {
+    /** 任务启动时冻结服务商连接实例并返回版本号，运行期间改配置不影响在途任务。 */
+    override fun pin(providerId: String): String {
         val connection = store.connection(providerId) ?: throw AppException(ErrorCode.NOT_FOUND, "模型服务商不存在")
-        cache[providerId]?.takeIf { it.first == connection.version }?.let { return it.second }
+        getOrBuild(providerId, connection)
+        return connection.version
+    }
+
+    /** 取服务商的对话模型；带 [version] 时优先返回冻结的连接实例，后台改配置后按新连接重建。 */
+    fun of(providerId: String, version: String? = null): ProviderModel {
+        if (version != null) {
+            pinned[cacheKey(providerId, version)]?.let { return it }
+        }
+        val connection = store.connection(providerId) ?: throw AppException(ErrorCode.NOT_FOUND, "模型服务商不存在")
+        return getOrBuild(providerId, connection)
+    }
+
+    private fun getOrBuild(providerId: String, connection: com.zhiying.infrastructure.persistence.ProviderConnection): ProviderModel {
+        val key = cacheKey(providerId, connection.version)
+        pinned[key]?.let { return it }
         val options =
             OpenAiChatOptions
                 .builder()
@@ -42,9 +64,11 @@ class ProviderChatModels(
                 .maxRetries(0)
                 .build()
         val model = ProviderModel(OpenAiChatModel.builder().options(options).build(), connection.thinkingStyle)
-        cache[providerId] = connection.version to model
+        pinned[key] = model
         return model
     }
+
+    private fun cacheKey(providerId: String, version: String): String = "$providerId@$version"
 
     /** 按服务商写法生成思考开关的请求体字段。 */
     fun thinkingBody(
@@ -87,5 +111,6 @@ class ProviderChatModels(
     private companion object {
         val TIMEOUT: Duration = Duration.ofSeconds(15)
         const val HTTP_OK = 200
+        const val MAX_PINNED_VERSIONS = 64
     }
 }

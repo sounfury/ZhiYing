@@ -116,9 +116,8 @@ class AnalysisController(
         @PathVariable bookId: String,
         @PathVariable cid: Int,
     ): Map<String, Any?> {
-        val id = BookId(bookId)
-        val stored = queries.chapterExtraction(id, cid)
-        return AnalysisPayloads.extraction(cid, stored, queries.readChapter(id, cid))
+        val data = queries.chapterLedger(BookId(bookId), cid)
+        return AnalysisPayloads.extraction(cid, data.stored, data.chapter, data.revision)
     }
 }
 

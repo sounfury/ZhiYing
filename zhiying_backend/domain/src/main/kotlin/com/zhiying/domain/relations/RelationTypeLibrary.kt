@@ -1,3 +1,4 @@
+// 书内关系类型库与称谓方向匹配。
 package com.zhiying.domain.relations
 
 /**
@@ -13,30 +14,12 @@ class RelationTypeLibrary private constructor(private val typesById: Map<Relatio
     /** 按 ID 取类型；未知 ID 返回 null。 */
     operator fun get(id: RelationTypeId): RelationType? = typesById[id]
 
-    /** 按正式名或同义名精确匹配类型。这是类型归一的确定性快路径，未命中才需要模型判断。 */
-    fun findByName(name: String): RelationType? = name.trim().let { key -> types.firstOrNull { key in it.names } }
-
-    /**
-     * 按名称匹配类型并给出端点对应关系：命中正式名 / 同义名时按观察顺序，命中反向称呼时需对调。
-     * 比 [findByName] 多回答了方向问题，是类型归一的确定性快路径。
-     */
+    /** 命中反向称呼时需要对调人物两端。 */
     fun match(name: String): TypeMatch? {
         val key = name.trim()
         val type = types.firstOrNull { key in it.allNames } ?: return null
         return TypeMatch(type, if (key in type.names) Orientation.AS_OBSERVED else Orientation.REVERSED)
     }
-
-    /**
-     * 类型库指纹：类型集合的内容摘要。类型语义缓存以它作为键的一部分，类型库变化后旧缓存自然失效。
-     */
-    val fingerprint: String
-        get() {
-            val canonical = types.sortedBy { it.id.value }.joinToString(separator = ";") {
-                listOf(it.id.value, it.hardness, it.direction, it.definition, it.allNames.sorted()).joinToString("|")
-            }
-            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray())
-            return digest.joinToString("") { "%02x".format(it) }
-        }
 
     /** 登记一个本书新类型，返回新的类型库；ID 或任一名称与已有类型冲突时报错。 */
     fun register(type: RelationType): RelationTypeLibrary {
@@ -53,6 +36,9 @@ class RelationTypeLibrary private constructor(private val typesById: Map<Relatio
         }
     }
 }
+
+/** 原文称谓相对关系规范方向的顺序。 */
+enum class Orientation { AS_OBSERVED, REVERSED }
 
 /** 名称匹配结果：命中的类型，以及观察顺序与类型规范方向的对应关系。 */
 data class TypeMatch(val type: RelationType, val orientation: Orientation)

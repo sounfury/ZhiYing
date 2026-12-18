@@ -1,3 +1,4 @@
+// 书内人物身份与展示名、别名投影。
 package com.zhiying.domain.identity
 
 /** 性别：用于头像框配色；原文不明确时为未知，不猜测。 */
@@ -36,49 +37,4 @@ data class Person(
     /** 全部可用于检索候选的名称。 */
     val names: Set<String>
         get() = bindings.mapTo(linkedSetOf()) { it.name }
-
-    /**
-     * 追加一条名称绑定，返回新的人物快照。
-     *
-     * 命中已有人物时也要保存新别名；同名同种类的绑定已存在则原样返回，不重复记录。
-     * 无姓名人物后来获得正式名时，展示名随之更新，人物 ID 与关系归属不变。
-     */
-    fun bind(binding: NameBinding): Person {
-        require(binding.personId == id) { "不能把其他人物的名称绑定到本人物" }
-        val exists = bindings.any { it.name == binding.name && it.kind == binding.kind }
-        return if (exists) this else copy(bindings = bindings + binding)
-    }
-
-    /**
-     * 用读章时的身份主张补全资料（简介、性别、重要度），返回新快照。
-     *
-     * 只补空缺，不覆盖已有内容；没有主张时原样返回。
-     */
-    fun fillDetails(claim: IdentityClaim?): Person = if (claim == null) this else copy(
-        profile = profile ?: claim.profile?.takeIf { it.isNotBlank() },
-        gender = if (gender == Gender.UNKNOWN) claim.gender else gender,
-        importance = importance ?: claim.importance,
-    )
-
-    /**
-     * 用全书简介覆盖简介，返回新快照；简介不能为空白，首次出场章的简介会被替换。
-     */
-    fun withProfile(text: String): Person {
-        require(text.isNotBlank()) { "全书简介不能为空" }
-        return copy(profile = text.trim())
-    }
-
-    /**
-     * 并入另一个被判定为同一人的人物，返回合并后的新快照（身份保持为本人物）。
-     *
-     * 对方的全部名称绑定改归本人物并去重；资料只补空缺，不覆盖已有内容。
-     */
-    fun absorb(other: Person): Person {
-        val merged = other.bindings.map { it.copy(personId = id) }.fold(this) { acc, binding -> acc.bind(binding) }
-        return merged.copy(
-            profile = profile ?: other.profile,
-            gender = if (gender == Gender.UNKNOWN) other.gender else gender,
-            importance = importance ?: other.importance,
-        )
-    }
 }

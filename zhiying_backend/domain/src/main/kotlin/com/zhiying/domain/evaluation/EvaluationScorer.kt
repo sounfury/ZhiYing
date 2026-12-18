@@ -26,6 +26,27 @@ object EvaluationScorer {
      */
     fun score(suite: GoldSuite, revision: AnalysisRevision, chapters: List<Chapter>): EvaluationReport =
         Scoring(suite, revision, chapters).report()
+
+    // ── 标注自检 ──
+
+    fun goldIssues(suite: GoldSuite, chapters: List<Chapter>): List<String> {
+        val issues = mutableListOf<String>()
+        if (chapters.size != suite.chapterCount) issues += "参与分析的章节有 ${chapters.size} 章，评测集写的是 ${suite.chapterCount} 章"
+        for (gold in suite.chapters) {
+            val chapter = chapters.getOrNull(gold.number - 1)
+            when {
+                chapter == null -> issues += "第 ${gold.number} 章在导入结果中不存在"
+                normalize(chapter.title) != normalize(gold.title) -> issues += "第 ${gold.number} 章标题不符：标准「${gold.title}」，导入后「${chapter.title}」"
+            }
+            chapter?.let { issues += missingQuotes(gold, it) }
+        }
+        return issues
+    }
+
+    private fun missingQuotes(gold: GoldChapter, chapter: Chapter): List<String> =
+        ((gold.required + gold.optional).flatMap { it.evidence } + gold.forbidden.flatMap { it.evidence })
+            .filter { it !in chapter.text }
+            .map { "第 ${gold.number} 章引文在正文中找不到：「${it.take(24)}${if (it.length > 24) "…" else ""}」" }
 }
 
 /** 名字对齐时忽略的空白与标点。 */
@@ -80,7 +101,7 @@ private class Scoring(
             wrongMerges = wrongMerges,
             persons = revision.persons.map(::personRef),
             chapters = chapterReports,
-            goldIssues = goldIssues(),
+            goldIssues = EvaluationScorer.goldIssues(suite, chapters),
             tiers = tierStats(chapterReports.flatMap { it.required }),
         )
     }
@@ -249,27 +270,6 @@ private class Scoring(
             Metric("withheld", "未准入记录", records.size - admitted.size, records.size),
         )
     }
-
-    // ── 标注自检 ──
-
-    private fun goldIssues(): List<String> {
-        val issues = mutableListOf<String>()
-        if (chapters.size != suite.chapterCount) issues += "参与分析的章节有 ${chapters.size} 章，评测集写的是 ${suite.chapterCount} 章"
-        for (gold in suite.chapters) {
-            val chapter = chapters.getOrNull(gold.number - 1)
-            when {
-                chapter == null -> issues += "第 ${gold.number} 章在导入结果中不存在"
-                normalize(chapter.title) != normalize(gold.title) -> issues += "第 ${gold.number} 章标题不符：标准「${gold.title}」，导入后「${chapter.title}」"
-            }
-            chapter?.let { issues += missingQuotes(gold, it) }
-        }
-        return issues
-    }
-
-    private fun missingQuotes(gold: GoldChapter, chapter: Chapter): List<String> =
-        ((gold.required + gold.optional).flatMap { it.evidence } + gold.forbidden.flatMap { it.evidence })
-            .filter { it !in chapter.text }
-            .map { "第 ${gold.number} 章引文在正文中找不到：「${it.take(24)}${if (it.length > 24) "…" else ""}」" }
 }
 
 private fun verdictCode(v: SemanticVerdict): String = when (v) {

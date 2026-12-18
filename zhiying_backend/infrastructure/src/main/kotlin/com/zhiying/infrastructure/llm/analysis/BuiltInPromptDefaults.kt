@@ -1,31 +1,26 @@
-// 汇集七处内置系统提示与原版本常量，供后台默认值及任务快照使用。
+// 汇集四处内置系统提示与原版本常量，供后台默认值及任务快照使用。
 package com.zhiying.infrastructure.llm.analysis
 
 import com.zhiying.application.llm.PromptDefaults
 import com.zhiying.application.llm.PromptDefinition
 import com.zhiying.infrastructure.config.ZhiYingProperties
-import com.zhiying.infrastructure.llm.affiliations.AFFILIATION_PROMPT_VERSION
-import com.zhiying.infrastructure.llm.affiliations.AffiliationPrompts
-import com.zhiying.infrastructure.llm.reading.ChapterReadingPrompts
+import com.zhiying.infrastructure.llm.v2.V2Prompts
 import org.springframework.stereotype.Component
 
 @Component
 class BuiltInPromptDefaults(private val properties: ZhiYingProperties) : PromptDefaults {
     override fun parameters(): Map<String, Long> =
         mapOf(
-            "read_window_chars" to properties.reading.readWindowChars.toLong(),
+            "chunk_max_chars" to properties.reading.chunkMaxChars.toLong(),
             "min_groups" to properties.affiliations.minGroups.toLong(),
             "max_groups" to properties.affiliations.maxGroups.toLong(),
         )
 
     override fun values(): Map<String, PromptDefinition> =
         mapOf(
-            "reading" to PromptDefinition(ChapterReadingPrompts.SYSTEM, ChapterReadingPrompts.VERSION),
-            "identity" to PromptDefinition(IdentityPrompts.SYSTEM, IdentityPrompts.VERSION),
-            "types" to PromptDefinition(TypeResolutionPrompts.SYSTEM, TypeResolutionPrompts.VERSION),
-            "recheck" to PromptDefinition(RecheckPrompts.SYSTEM, RecheckPrompts.VERSION),
-            "fallback" to PromptDefinition(FallbackPrompts.SYSTEM, FallbackPrompts.VERSION),
-            "profile" to PromptDefinition(ProfilePrompts.SYSTEM, ProfilePrompts.VERSION),
-            "affiliation" to PromptDefinition(AffiliationPrompts.SYSTEM, AFFILIATION_PROMPT_VERSION),
+            "reading" to PromptDefinition(V2Prompts.stage1System, V2Prompts.READING_VERSION),
+            "entity" to PromptDefinition(V2Prompts.stage2System, V2Prompts.ENTITY_VERSION),
+            "reconcile" to PromptDefinition(V2Prompts.stage3ReconcileSystem, V2Prompts.RECONCILE_VERSION),
+            "affiliation" to PromptDefinition(V2Prompts.stage3FactionSystem, V2Prompts.AFFILIATION_VERSION),
         )
 }

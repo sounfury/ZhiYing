@@ -1,12 +1,6 @@
-// 整书分析编排：启动整书分析与单章重跑、取消、订阅进度。每次任务在独立线程里按固定顺序显式执行各副作用：
-// 读章（并发池 + 滚动人名册）→ 后处理（身份 / 类型 / 补查 / 兜底）→ 团体归纳 → 保存并按"输入未变"条件发布。
-// 取消与失败都不发布；上一版已发布结果始终可读（DESIGN §5.2、§5.3）。
+// V2 分析任务：登记与额度预占、并行逐章抽取、全书归并、势力归纳、条件发布与结算。
 package com.zhiying.application.analyze.run
 
-import com.zhiying.application.analyze.AnalysisPostProcessorFactory
-import com.zhiying.application.analyze.PostProcessInput
-import com.zhiying.application.analyze.affiliations.AffiliationInduction
-import com.zhiying.application.analyze.reading.ChapterReader
 import com.zhiying.application.error.AppException
 import com.zhiying.application.error.ErrorCode
 import com.zhiying.application.graphquery.RevisionStore
@@ -19,21 +13,25 @@ import com.zhiying.application.llm.PromptSnapshot
 import com.zhiying.application.quota.QuotaUsage
 import com.zhiying.application.quota.UsageLedger
 import com.zhiying.application.settings.AppSettings
+import com.zhiying.application.v2.V2Pipeline
 import com.zhiying.domain.account.Account
+import com.zhiying.domain.extraction.ChapterExtraction
+import com.zhiying.domain.extraction.ExtractionId
+import com.zhiying.domain.extraction.ExtractionProvenance
 import com.zhiying.domain.library.BookId
 import com.zhiying.domain.library.Chapter
+import com.zhiying.domain.library.ChapterId
 import com.zhiying.domain.library.ChapterOutline
-import com.zhiying.domain.relations.AssessmentSource
-import com.zhiying.domain.relations.BuiltInRelationTypes
-import com.zhiying.domain.relations.Hardness
 import com.zhiying.domain.revision.AnalysisRevision
 import com.zhiying.domain.revision.RevisionId
+import com.zhiying.domain.v2.EntityBlocking
 import org.apache.commons.logging.LogFactory
 import org.springframework.beans.factory.DisposableBean
 import org.springframework.beans.factory.SmartInitializingSingleton
 import org.springframework.stereotype.Service
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -45,9 +43,7 @@ import java.util.concurrent.ConcurrentHashMap
 @Service
 class AnalysisRunner(
     private val library: LibraryQueries,
-    private val reader: ChapterReader,
-    private val postProcessors: AnalysisPostProcessorFactory,
-    private val affiliations: AffiliationInduction,
+    private val pipeline: V2Pipeline,
     private val revisions: RevisionStore,
     private val extractions: ExtractionStore,
     private val tasks: AnalysisTaskStore,
@@ -106,11 +102,11 @@ class AnalysisRunner(
                 outlines,
                 user,
                 force,
-            ) { run, items -> runFull(run, outlines, items, toChapter == null, itemId) }
+            ) { run, items -> analyze(run, items, unrestricted = toChapter == null, itemId = itemId) }
         }
 
     /**
-     * 重跑单章（异步执行）：只重读这一章，其余章沿用已存抽取，注入当前已发布版本的人名册保持人物 ID 稳定，
+     * 重跑单章（异步执行）：只重读这一章，其余章沿用已发布范围的抽取，
      * 重新后处理并发布。章不存在抛 NOT_FOUND，章不参与分析抛 INVALID_ARGUMENT。
      */
     fun rerunChapter(
@@ -135,15 +131,13 @@ class AnalysisRunner(
                 listOf(outline),
                 user,
                 true,
-            ) { run, items -> runRerun(run, items.single().chapter, itemId) }
+            ) { run, items -> analyze(run, items, unrestricted = false, itemId = itemId) }
         }
 
     /** 请求取消该书运行中的任务；没有运行中的任务返回 false。 */
     fun cancel(bookId: BookId): Boolean {
         val run = runs[shelfItems.taskBookId(bookId)]?.takeIf { it.snapshot.active } ?: return false
-        run.requestCancel()
-        run.update { it } // 广播一次，让页面立刻看到"正在停止"
-        return true
+        return run.requestCancel()
     }
 
     /**
@@ -191,6 +185,11 @@ class AnalysisRunner(
         if (tasks.latestForItem(actualId, bookId)?.id != run.id) return null
         return run.subscribe(lastEventId, listener)
     }
+
+    private data class ReadItem(
+        val chapter: Chapter,
+        val reused: StoredExtraction?,
+    )
 
     /** 登记并启动任务线程：同一本书已有运行中任务则拒绝；任务行先落库，再开线程。 */
     private fun launch(
@@ -251,6 +250,7 @@ class AnalysisRunner(
         try {
             body(run)
         } catch (e: Exception) {
+            if (cancelled(run)) return
             log.error("分析任务异常终止：${run.id.value}", e)
             run.finish(TaskStatus.FAILED, "内部错误：${e.message ?: e.javaClass.simpleName}")
         } finally {
@@ -280,126 +280,215 @@ class AnalysisRunner(
         run.markQuotaSettled()
     }
 
-    // ───────────────────────── 整书分析 ─────────────────────────
+    private fun provenance(
+        chapter: Chapter,
+        models: ModelSnapshot,
+        prompts: PromptSnapshot,
+    ) = ExtractionProvenance(
+        chapter.revision,
+        models.reading.model,
+        "${prompts.version("reading")}/overlap=${settings.pipeline.overlapChars}" +
+            if (models.reading.thinking) "/thinking" else "",
+    )
 
-    /** 整书分析：读取章节 → 阅读阶段 → 校验是否可发布 → 后处理、归纳与发布。 */
-    private fun runFull(
+    private fun reusable(
+        chapter: Chapter,
+        models: ModelSnapshot,
+        prompts: PromptSnapshot,
+    ): StoredExtraction? = extractions.findCurrent(chapter.id)?.takeIf { it.extraction.provenance == provenance(chapter, models, prompts) }
+
+    /** 已发布结果的上下文：普通书指向自身已发布版本，pending 分叉书借用原书已发布版本并携带章 ID 映射。 */
+    private data class PublishedBaseline(
+        val revision: AnalysisRevision,
+        val sourceRevisionId: RevisionId,
+        val chapterMap: Map<ChapterId, ChapterId>?,
+    )
+
+    /** 新书首次发布前借用原结果上下文，发布比较仍使用新书自身的指针。 */
+    private fun publishedContext(
+        itemId: BookId,
+        bookId: BookId,
+    ): PublishedBaseline? {
+        revisions.findPublished(bookId)?.let { return PublishedBaseline(it, it.id, null) }
+        val sourceId = shelfItems.resultBookId(itemId)
+        if (sourceId == bookId) return null
+        val source = revisions.findPublished(sourceId) ?: return null
+        val targetByOrder = library.listChapters(bookId).associateBy { it.order }
+        val chapters = library.listChapters(sourceId).associate { it.id to targetByOrder.getValue(it.order).id }
+        return PublishedBaseline(source.remapChapters(bookId, chapters), source.id, chapters)
+    }
+
+    private fun analyze(
         run: AnalysisRun,
-        outlines: List<ChapterOutline>,
         items: List<ReadItem>,
         unrestricted: Boolean,
         itemId: BookId,
     ) {
         val bookId = run.snapshot.bookId
         val expected = revisions.publishedId(bookId)
-        val chapters = items.map { it.chapter }
-        val context =
-            if (shelfItems.resultBookId(itemId) != bookId &&
-                items.any { it.reused != null }
-            ) {
-                publishedContext(itemId, bookId)
+        val baseline = publishedContext(itemId, bookId)
+        run.setPhase(TaskPhase.READING)
+        val extracted = readChapters(run, items)
+        if (!readingSucceeded(run)) return
+        val chapters = resolveChaptersForMerge(run.snapshot.kind, bookId, items, baseline, extracted)
+        val ordered = chapters.map { extracted.getValue(it.id) }
+        val extractionIds = ordered.associate { it.chapterId to it.id }
+        run.setPhase(TaskPhase.POST_PROCESSING)
+        val merged =
+            pipeline.merge(
+                bookId,
+                chapters,
+                ordered.flatMap { it.chunks },
+                run.control,
+                settings.pipeline,
+                baseline?.revision?.persons.orEmpty(),
+            )
+        if (cancelled(run)) return
+        run.setPhase(TaskPhase.INDUCING_AFFILIATIONS)
+        val summaries = chapters.zip(ordered) { chapter, extraction -> chapter.order to extraction.summary }
+        val (withFactions, factionProblem) = induceFactionsSafely(merged.revision, chapters, summaries, run)
+        if (cancelled(run)) return
+        val full = unrestricted && withFactions.analyzedChapters == library.listAnalyzableChapters(bookId).map { it.id }.toSet()
+        val revision =
+            withFactions.withMethod(
+                method.version(requireNotNull(run.control.models), requireNotNull(run.control.prompts)),
+                full,
+            )
+        run.setPhase(TaskPhase.PUBLISHING)
+        revisions.save(revision)
+        val note = factionProblem?.let { "；未生成势力分区：$it" }.orEmpty()
+        run.publishUnlessCancelled {
+            if (revisions.publishIfCurrent(bookId, revision.id, expected, extractionIds)) {
+                run.finish(TaskStatus.COMPLETED, "已发布：人物 ${revision.persons.size}，关系记录 ${revision.occurrences.size}$note", revision.id)
             } else {
+                run.finish(TaskStatus.FAILED, "发布前已有其他结果版本被发布，本次结果未发布")
+            }
+        }
+        if (run.snapshot.active) cancelled(run)
+    }
+
+    /** 确定归并覆盖的章节集合：单章重跑时严格复用同版本已发布快照，不吸收失败任务写入的临时 current 抽取。 */
+    private fun resolveChaptersForMerge(
+        kind: TaskKind,
+        bookId: BookId,
+        items: List<ReadItem>,
+        baseline: PublishedBaseline?,
+        extracted: MutableMap<ChapterId, ChapterExtraction>,
+    ): List<Chapter> {
+        if (kind != TaskKind.RERUN) return items.map { it.chapter }.sortedBy { it.order }
+        val baseExtractions =
+            if (baseline != null) {
+                extractions.listForRevision(baseline.sourceRevisionId)
+            } else {
+                extractions.listCurrent(bookId)
+            }
+        for (stored in baseExtractions) {
+            mergeBaselineExtraction(bookId, baseline, stored, extracted)
+        }
+        return library
+            .listAnalyzableChapters(bookId)
+            .filter { it.id in extracted }
+            .sortedBy { it.order }
+            .map { library.readChapter(it.id) }
+    }
+
+    private fun mergeBaselineExtraction(
+        bookId: BookId,
+        baseline: PublishedBaseline?,
+        stored: StoredExtraction,
+        extracted: MutableMap<ChapterId, ChapterExtraction>,
+    ) {
+        val chapterMap = baseline?.chapterMap
+        val targetId = if (chapterMap != null) chapterMap[stored.extraction.chapterId] ?: return else stored.extraction.chapterId
+        if (baseline != null && targetId !in baseline.revision.analyzedChapters) return
+        if (targetId in extracted) return
+        extracted[targetId] =
+            if (chapterMap != null) {
+                val relocated = stored.extraction.relocate(ExtractionId(UUID.randomUUID().toString()), targetId)
+                extractions.saveSnapshot(bookId, stored.taskId, relocated, stored.warnings)
+                relocated
+            } else {
+                stored.extraction
+            }
+    }
+
+    /** 势力归纳失败时降级发布人物关系图，取消请求仍不发布。 */
+    private fun induceFactionsSafely(
+        revision: AnalysisRevision,
+        chapters: List<Chapter>,
+        summaries: List<Pair<Int, String>>,
+        run: AnalysisRun,
+    ): Pair<AnalysisRevision, String?> =
+        try {
+            pipeline.induceFactions(revision, chapters, summaries, run.control, settings.pipeline).revision to null
+        } catch (e: CancellationException) {
+            if (run.cancelRequested) revision to null else throw e
+        } catch (e: Exception) {
+            if (run.cancelRequested) {
+                revision to null
+            } else {
+                log.warn("势力归纳失败，降级发布人物关系图（任务 ${run.id.value}）：${e.message}", e)
+                revision to (e.message ?: e.javaClass.simpleName)
+            }
+        }
+
+    private fun readChapters(
+        run: AnalysisRun,
+        items: List<ReadItem>,
+    ): MutableMap<ChapterId, ChapterExtraction> {
+        val extracted = mutableMapOf<ChapterId, ChapterExtraction>()
+        val seenNames = ConcurrentHashMap.newKeySet<String>()
+        val pending =
+            items.mapNotNull { item ->
+                val stored = item.reused ?: return@mapNotNull item.chapter
+                val count = stored.extraction.chunks.size
+                extracted[item.chapter.id] = stored.extraction
+                stored.extraction.chunks.flatMap { it.entities }.mapNotNull { it.stableNames.firstOrNull()?.name }.forEach {
+                    seenNames.add(EntityBlocking.normalize(it))
+                }
+                run.updateChapter(item.chapter.id) {
+                    it.copy(status = ChapterRunStatus.REUSED, unitsTotal = count, unitsDone = count, warnings = stored.warnings)
+                }
                 null
             }
-        val types = context?.types ?: BuiltInRelationTypes.library()
-        run.setPhase(TaskPhase.READING)
-        val extracted =
-            ReadingPhase(reader, settings, run, extractions, bookId)
-                .execute(items, context?.persons.orEmpty(), types)
-        if (!readingSucceeded(run)) return
-        val ordered = chapters.map { extracted.getValue(it.id) }
-        val input =
-            PostProcessInput(
-                bookId = bookId,
-                revisionId = RevisionId(UUID.randomUUID().toString()),
-                extractions = ordered,
-                roster = context?.persons.orEmpty(),
-                types = types,
-                chapterOrder = outlines.associate { it.id to it.order },
-            )
-        publish(
-            run,
-            input,
-            expected,
-            fullBook =
-                unrestricted &&
-                    input.extractions.map { it.chapterId }.toSet() == library.listAnalyzableChapters(bookId).map { it.id }.toSet(),
-        )
+        pipeline.extractChapters(pending, run.control, settings.pipeline, onProgress = { chapter, done, total ->
+            run.updateChapter(chapter.id) {
+                it.copy(
+                    status = ChapterRunStatus.RUNNING,
+                    startedAt = it.startedAt ?: Instant.now(),
+                    unitsTotal = total,
+                    unitsDone = done,
+                )
+            }
+        }) { chapter, outcome ->
+            if (run.cancelRequested) {
+                run.updateChapter(chapter.id) { it.copy(status = ChapterRunStatus.CANCELLED) }
+                return@extractChapters
+            }
+            val result =
+                try {
+                    val result = outcome.getOrThrow()
+                    val snapshot =
+                        ChapterExtraction(
+                            ExtractionId(UUID.randomUUID().toString()),
+                            chapter.id,
+                            provenance(chapter, requireNotNull(run.control.models), requireNotNull(run.control.prompts)),
+                            result.observations,
+                        )
+                    extractions.save(chapter.bookId, run.id, snapshot, emptyList())
+                    extracted[chapter.id] = snapshot
+                    result
+                } catch (e: Exception) {
+                    run.updateChapter(chapter.id) { it.copy(status = ChapterRunStatus.FAILED, error = e.message ?: e.javaClass.simpleName) }
+                    return@extractChapters
+                }
+            val novel = result.newPersons.filter { seenNames.add(EntityBlocking.normalize(it)) }.take(MAX_NEW_PERSONS)
+            run.updateChapter(chapter.id, newPersons = novel.ifEmpty { null }) {
+                it.copy(status = ChapterRunStatus.DONE, unitsDone = it.unitsTotal)
+            }
+        }
+        return extracted
     }
-
-    /** 已存抽取在正文修订、模型、提示词版本都未变时可沿用。 */
-    private fun reusable(
-        chapter: Chapter,
-        models: ModelSnapshot,
-        prompts: PromptSnapshot,
-    ): StoredExtraction? =
-        extractions.findCurrent(chapter.id)?.takeIf { it.extraction.provenance == reader.provenanceFor(chapter.revision, models, prompts) }
-
-    // ───────────────────────── 单章重跑 ─────────────────────────
-
-    /** 单章重跑：重读本章 → 用其余章的当前抽取与已发布版本的人名册 / 类型库 / 历史软关系重建 → 发布。 */
-    private fun runRerun(
-        run: AnalysisRun,
-        chapter: Chapter,
-        itemId: BookId,
-    ) {
-        val bookId = run.snapshot.bookId
-        val expected = revisions.publishedId(bookId)
-        val published = publishedContext(itemId, bookId)
-        run.setPhase(TaskPhase.READING)
-        val extracted =
-            ReadingPhase(reader, settings, run, extractions, bookId)
-                .execute(listOf(ReadItem(chapter)), published?.persons.orEmpty(), published?.types ?: BuiltInRelationTypes.library())
-        if (!readingSucceeded(run)) return
-        val orderOf = library.listChapters(bookId).associate { it.id to it.order }
-        // 其余章取当前抽取；已有发布版本时保持它的覆盖范围，本章无论是否在范围内都计入
-        val others =
-            extractions
-                .listCurrent(bookId)
-                .map { it.extraction }
-                .filter { it.chapterId != chapter.id && (published == null || it.chapterId in published.analyzedChapters) }
-        val ordered = (others + extracted.getValue(chapter.id)).sortedBy { orderOf[it.chapterId] ?: Int.MAX_VALUE }
-        val input =
-            PostProcessInput(
-                bookId = bookId,
-                revisionId = RevisionId(UUID.randomUUID().toString()),
-                extractions = ordered,
-                roster = published?.persons.orEmpty(),
-                retained = retainedSoftRelations(published, chapter),
-                types = published?.types ?: BuiltInRelationTypes.library(),
-                chapterOrder = orderOf.filterKeys { id -> ordered.any { it.chapterId == id } },
-                rerunChapter = chapter.id,
-            )
-        publish(run, input, expected)
-    }
-
-    /** 新书首次发布前借用原结果上下文，发布比较仍使用新书自身的指针。 */
-    private fun publishedContext(
-        itemId: BookId,
-        bookId: BookId,
-    ): AnalysisRevision? {
-        revisions.findPublished(bookId)?.let { return it }
-        val sourceId = shelfItems.resultBookId(itemId)
-        if (sourceId == bookId) return null
-        val source = revisions.findPublished(sourceId) ?: return null
-        val targetByOrder = library.listChapters(bookId).associateBy { it.order }
-        val chapters = library.listChapters(sourceId).associate { it.id to targetByOrder.getValue(it.order).id }
-        return source.remapChapters(bookId, chapters)
-    }
-
-    /** 上一版中由软兜底产生、且来源章不是被重跑章的记录：来源仍然有效，交给后处理保留。 */
-    private fun retainedSoftRelations(
-        published: AnalysisRevision?,
-        rerun: Chapter,
-    ) = published
-        ?.occurrences
-        ?.filter {
-            (it.assessment.source == AssessmentSource.SOFT_FALLBACK || it.assessment.source == AssessmentSource.RULE) &&
-                it.chapterId != rerun.id &&
-                published.types[it.key.type]?.hardness == Hardness.SOFT
-        }.orEmpty()
-
-    // ───────────────────────── 共用收尾 ─────────────────────────
 
     /** 阅读阶段后的发布前检查：取消或有章失败都不发布，写入终态并返回 false。 */
     private fun readingSucceeded(run: AnalysisRun): Boolean {
@@ -420,34 +509,6 @@ class AnalysisRunner(
         return false
     }
 
-    /** 后处理 → 团体归纳 → 保存 → 条件发布；每个阶段后检查取消。 */
-    private fun publish(
-        run: AnalysisRun,
-        input: PostProcessInput,
-        expected: RevisionId?,
-        fullBook: Boolean = false,
-    ) {
-        run.setPhase(TaskPhase.POST_PROCESSING)
-        val processed = postProcessors.create(run.control).process(input)
-        if (cancelled(run)) return
-        run.setPhase(TaskPhase.INDUCING_AFFILIATIONS)
-        val induction = affiliations.run(processed.revision, input.extractions, run.control)
-        val revision =
-            induction.revision.withMethod(
-                method.version(requireNotNull(run.control.models), requireNotNull(run.control.prompts)),
-                fullBook,
-            )
-        if (cancelled(run)) return
-        run.setPhase(TaskPhase.PUBLISHING)
-        revisions.save(revision)
-        if (!revisions.publishIfCurrent(revision.bookId, revision.id, expected)) {
-            run.finish(TaskStatus.FAILED, "发布前已有其他结果版本被发布，本次结果未发布")
-            return
-        }
-        val note = induction.problem?.let { "；未生成势力分区：$it" }.orEmpty()
-        run.finish(TaskStatus.COMPLETED, "已发布：人物 ${revision.persons.size}，关系记录 ${revision.occurrences.size}$note", revision.id)
-    }
-
     /** 已请求取消则写入取消终态并返回 true。 */
     private fun cancelled(run: AnalysisRun): Boolean {
         if (!run.cancelRequested) return false
@@ -458,5 +519,6 @@ class AnalysisRunner(
     private companion object {
         const val CANCEL_MESSAGE = "已取消，本次未发布，上一版结果保持不变"
         const val MAX_LISTED = 10
+        const val MAX_NEW_PERSONS = 5
     }
 }

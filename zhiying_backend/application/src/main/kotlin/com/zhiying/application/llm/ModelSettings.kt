@@ -9,10 +9,16 @@ import org.springframework.stereotype.Service
 
 enum class ModelCallPoint { READING, POST_PROCESS, AFFILIATION }
 
+/** 冻结服务商连接版本，供任务级快照固定连接参数。 */
+fun interface ProviderConnectionPinner {
+    fun pin(providerId: String): String?
+}
+
 data class ModelSetting(
     val model: String,
     val thinking: Boolean,
     val providerId: String,
+    val providerVersion: String? = null,
 ) {
     /** 来源版本只包含模型名，切换同名模型的服务商不改变版本。 */
     val label: String get() = model
@@ -47,6 +53,7 @@ class ModelSettings(
     private val store: ModelSettingsStore,
     private val accounts: Accounts,
     private val providers: ModelProviderStore,
+    private val pinner: ProviderConnectionPinner? = null,
 ) {
     fun current(): List<EffectiveModel> {
         val stored = store.list()
@@ -58,10 +65,13 @@ class ModelSettings(
     }
 
     fun snapshot(): ModelSnapshot {
+        val pinnedVersions = mutableMapOf<String, String?>()
         val values =
             current().associate { effective ->
                 if (!effective.configured) throw AppException(ErrorCode.MODEL_NOT_CONFIGURED)
-                effective.callPoint to ModelSetting(effective.model, effective.thinking, requireNotNull(effective.providerId))
+                val providerId = requireNotNull(effective.providerId)
+                val version = pinnedVersions.getOrPut(providerId) { pinner?.pin(providerId) }
+                effective.callPoint to ModelSetting(effective.model, effective.thinking, providerId, version)
             }
         return ModelSnapshot(
             values.getValue(ModelCallPoint.READING),

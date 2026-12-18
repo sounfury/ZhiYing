@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS books (
     split_rule            TEXT               -- TXT 分章方案 id；EPUB 为 NULL
 );
 
+CREATE INDEX IF NOT EXISTS idx_books_source_version ON books(source_ref, import_version);
+
 CREATE TABLE IF NOT EXISTS chapters (
     id                TEXT PRIMARY KEY,
     book_id           TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,

@@ -11,6 +11,8 @@ import com.zhiying.domain.relations.RelationFact
 import com.zhiying.domain.relations.SemanticVerdict
 import com.zhiying.domain.relations.Wording
 import com.zhiying.domain.revision.AnalysisRevision
+import com.zhiying.domain.v2.RelationChange
+import com.zhiying.domain.v2.TimelinePoint
 
 /** 人物对（边的两端）。 */
 private typealias Pair2 = Pair<PersonId, PersonId>
@@ -63,7 +65,11 @@ object GraphProjection {
                 shown.flatMapTo(visible.filterTo(mutableSetOf()) { it == query.focus }) { listOf(it.from, it.to) }
             }
         // 4. 软标签折叠
-        val edges = buildEdges(shown)
+        val timelines = revision.timelines.associate { arc ->
+            unordered(arc.personA to arc.personB) to arc.points.filter { it.chapterOrder in clipRange }
+        }
+        val focusChapter = query.chapterFocus?.takeIf { it.mode == ChapterMode.SINGLE }?.to
+        val edges = buildEdges(shown, timelines, focusChapter)
         // 5. 势力分区
         val plan = PartitionPlanner.plan(revision, scope, shownPersons, edges)
         return GraphView(
@@ -98,7 +104,8 @@ object GraphProjection {
                 (if (quoted) scoring.quotedEvidenceBonus else 0.0)
         val wording = Wording.of(type, fact.key, fact.terms) { revision.personsById[it]?.gender ?: Gender.UNKNOWN }
         val ids = (fact.occurrences + fact.absorbed).map { it.id }
-        return RelationLabel(fact.key, type, chapters, fact.evidence, ids, score, wording)
+        val keys = (listOf(fact.key) + fact.absorbed.map { it.key }).toSet()
+        return RelationLabel(fact.key, type, chapters, fact.evidence, ids, score, wording, matchingKeys = keys)
     }
 
     /** 标签是否满足类型与硬度筛选（筛选集合为空表示不限）。 */
@@ -140,7 +147,7 @@ object GraphProjection {
                 }
 
                 chapterFocus != null && (chapterFocus.mode == ChapterMode.SINGLE || count == 0) -> {
-                    Unit
+                    continue
                 }
 
                 count > 0 || person.id in related -> {
@@ -171,7 +178,11 @@ object GraphProjection {
      * 组装边并折叠软标签：同一人物对（不分方向）已有硬 / 中标签时，软标签进入 folded，不删除。
      * 折叠标签挂在自己所在有序人物对的边上；该方向没有可见标签时挂到该人物对的第一条强边。
      */
-    private fun buildEdges(shown: List<RelationLabel>): List<GraphEdge> {
+    private fun buildEdges(
+        shown: List<RelationLabel>,
+        timelines: Map<Pair2, List<TimelinePoint>>,
+        focusChapter: Int?,
+    ): List<GraphEdge> {
         val strongPairs = shown.filter { it.hardness.strong }.map { unordered(it.from to it.to) }.toSet()
         val (folded, visible) = shown.partition { it.hardness == Hardness.SOFT && unordered(it.from to it.to) in strongPairs }
         val visibleByPair = visible.groupBy { it.from to it.to }
@@ -181,13 +192,47 @@ object GraphProjection {
                 if (own in visibleByPair) own else visibleByPair.keys.filter { unordered(it) == unordered(own) }.minWith(pairOrder)
             }
         return (visibleByPair.keys + foldedByPair.keys).sortedWith(pairOrder).map { pair ->
+            val rawTimeline = timelines[unordered(pair)].orEmpty()
+            val visibleLabels = visibleByPair[pair].orEmpty()
+            val foldedLabels = foldedByPair[pair].orEmpty()
+            val edgeKeys = (visibleLabels + foldedLabels).flatMapTo(mutableSetOf()) { it.matchingKeys }
+            val edgeTimeline = rawTimeline.filter { pt -> edgeKeys.any { pt.matches(it) } }
+            val decoratedVisible = visibleLabels.map { decorateLabel(it, edgeTimeline, focusChapter) }.sortedWith(labelOrder)
+            val decoratedFolded = foldedLabels.map { decorateLabel(it, edgeTimeline, focusChapter) }.sortedWith(labelOrder)
             GraphEdge(
                 first = pair.first,
                 second = pair.second,
-                labels = visibleByPair[pair].orEmpty().sortedWith(labelOrder),
-                folded = foldedByPair[pair].orEmpty().sortedWith(labelOrder),
+                labels = decoratedVisible,
+                folded = decoratedFolded,
+                timeline = edgeTimeline,
+                latestChange = edgeLatestChange(decoratedVisible, edgeTimeline),
             )
         }
+    }
+
+    /** 按规范关系键匹配标签对应的最新演化状态与单章聚焦状态，不跨方向串态。 */
+    private fun decorateLabel(
+        label: RelationLabel,
+        edgeTimeline: List<TimelinePoint>,
+        focusChapter: Int?,
+    ): RelationLabel {
+        val points = edgeTimeline.filter { pt -> label.matchingKeys.any { pt.matches(it) } }
+        return label.copy(
+            latestChange = points.lastOrNull()?.change,
+            focusChange = focusChapter?.let { ch -> points.lastOrNull { it.chapterOrder == ch }?.change },
+        )
+    }
+
+    /** 仅基于当前可见标签计算边演化状态：只有所有可见标签均已终止时整条边才视作终止。 */
+    private fun edgeLatestChange(
+        visibleLabels: List<RelationLabel>,
+        edgeTimeline: List<TimelinePoint>,
+    ): RelationChange? {
+        if (visibleLabels.isEmpty()) return null
+        if (visibleLabels.all { it.latestChange == RelationChange.END }) return RelationChange.END
+        val visibleKeys = visibleLabels.flatMapTo(mutableSetOf()) { it.matchingKeys }
+        val visiblePoints = edgeTimeline.filter { pt -> visibleKeys.any { pt.matches(it) } }
+        return visiblePoints.lastOrNull { it.change != RelationChange.END }?.change ?: visiblePoints.lastOrNull()?.change
     }
 
     /** 无序人物对（按 ID 排序归一）。 */

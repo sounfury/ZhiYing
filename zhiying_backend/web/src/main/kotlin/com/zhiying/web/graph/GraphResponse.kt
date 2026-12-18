@@ -58,6 +58,8 @@ data class TagResponse(
     @JsonProperty("source_person_id") val sourcePersonId: String,
     @JsonProperty("target_person_id") val targetPersonId: String,
     @JsonProperty("in_focus_chapter") val inFocusChapter: Boolean,
+    @JsonProperty("latest_change") val latestChange: String? = null,
+    @JsonProperty("focus_change") val focusChange: String? = null,
 ) {
     companion object {
         /** 由标签转换；仅单章模式标记标签是否包含本章依据。 */
@@ -84,6 +86,8 @@ data class TagResponse(
                 displayScore = l.score,
                 sourcePersonId = l.from.value,
                 targetPersonId = l.to.value,
+                latestChange = l.latestChange?.name?.lowercase(),
+                focusChange = l.focusChange?.name?.lowercase(),
                 inFocusChapter = focus?.mode == ChapterMode.SINGLE && l.evidence.any { number(it.chapterId) == focus.to },
             )
         }
@@ -106,12 +110,24 @@ internal fun importanceOf(i: Importance?): String =
         else -> "minor"
     }
 
+/** 一对人物的关系演化节点，章号沿用书中的阅读序号。 */
+data class TimelinePointResponse(
+    @JsonProperty("chapter_id") val chapterId: Int,
+    @JsonProperty("type_id") val typeId: String,
+    @JsonProperty("type_name") val typeName: String,
+    val term: String,
+    val change: String,
+    val note: String,
+)
+
 /** 一条边：[tags] 默认可见标签，[moreTags] 被折叠进更多的软标签。 */
 data class EdgeResponse(
     @JsonProperty("person_a") val personA: String,
     @JsonProperty("person_b") val personB: String,
     val tags: List<TagResponse>,
     @JsonProperty("more_tags") val moreTags: List<TagResponse>,
+    @JsonProperty("latest_change") val latestChange: String? = null,
+    val timeline: List<TimelinePointResponse> = emptyList(),
 ) {
     companion object {
         /** 由边转换。 */
@@ -124,6 +140,10 @@ data class EdgeResponse(
             e.second.value,
             e.labels.map { TagResponse.from(it, number, focus) },
             e.folded.map { TagResponse.from(it, number, focus) },
+            e.latestChange?.name?.lowercase(),
+            e.timeline.map {
+                TimelinePointResponse(it.chapterOrder, it.typeId, it.typeName, it.term, it.change.name.lowercase(), it.note)
+            },
         )
     }
 }

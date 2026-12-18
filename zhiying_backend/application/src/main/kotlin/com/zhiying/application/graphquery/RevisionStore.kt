@@ -1,7 +1,9 @@
 // 结果版本存储端口：保存、读取结果版本，以及读取、切换某本书当前已发布的版本；由基础设施实现。
 package com.zhiying.application.graphquery
 
+import com.zhiying.domain.extraction.ExtractionId
 import com.zhiying.domain.library.BookId
+import com.zhiying.domain.library.ChapterId
 import com.zhiying.domain.revision.AnalysisRevision
 import com.zhiying.domain.revision.RevisionId
 
@@ -16,21 +18,33 @@ interface RevisionStore {
     fun save(revision: AnalysisRevision)
 
     /**
-     * 把已保存的版本发布为该书当前版本。
+     * 把已保存的版本发布为该书当前版本，并将 [extractionIds] 显式固定到该版本（不反查 current 指针）。
      * 版本不存在或不属于该书时抛出 IllegalArgumentException。
      */
-    fun publish(bookId: BookId, revision: RevisionId)
+    fun publish(
+        bookId: BookId,
+        revision: RevisionId,
+        extractionIds: Map<ChapterId, ExtractionId> = emptyMap(),
+    )
 
     /**
      * 仅当该书当前已发布版本等于 [expected]（null 表示尚无已发布版本）时才发布，否则不改动并返回 false。
      * 用于发布前确认输入没有被其他任务改变。
      */
-    fun publishIfCurrent(bookId: BookId, revision: RevisionId, expected: RevisionId?): Boolean
+    fun publishIfCurrent(
+        bookId: BookId,
+        revision: RevisionId,
+        expected: RevisionId?,
+        extractionIds: Map<ChapterId, ExtractionId> = emptyMap(),
+    ): Boolean
 
     /** 保存并发布：先保存，再在短事务里切换指针。 */
-    fun saveAndPublish(revision: AnalysisRevision) {
+    fun saveAndPublish(
+        revision: AnalysisRevision,
+        extractionIds: Map<ChapterId, ExtractionId> = emptyMap(),
+    ) {
         save(revision)
-        publish(revision.bookId, revision.id)
+        publish(revision.bookId, revision.id, extractionIds)
     }
 
     /** 该书当前已发布版本的 ID；尚无则为 null。 */

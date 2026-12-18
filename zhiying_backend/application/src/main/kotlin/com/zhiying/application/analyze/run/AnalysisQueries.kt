@@ -9,7 +9,16 @@ import com.zhiying.application.library.LibraryQueries
 import com.zhiying.application.library.ShelfItems
 import com.zhiying.application.quota.UsageLedger
 import com.zhiying.domain.library.BookId
+import com.zhiying.domain.library.Chapter
+import com.zhiying.domain.revision.AnalysisRevision
 import org.springframework.stereotype.Service
+
+/** 单章账本只读载荷：抽取结果、章节正文（还原原文片段）及所属已发布版本（提供正式人物与类型映射）。 */
+data class ChapterLedgerData(
+    val stored: StoredExtraction,
+    val chapter: Chapter,
+    val revision: AnalysisRevision?,
+)
 
 /** 分析任务与章抽取的只读查询；书或章不存在统一抛 NOT_FOUND。 */
 @Service
@@ -37,35 +46,55 @@ class AnalysisQueries(
         if (runner.activeTask(item.taskBookId) != null) return stored.copy(state = BookAnalysisStatus.State.ANALYZING)
         if (stored.state != BookAnalysisStatus.State.UPLOADED) return stored
         val revision = revisions.findPublished(item.bookId) ?: return stored
-        return stored.copy(state = BookAnalysisStatus.State.ANALYZED, chaptersDone = revision.analyzedChapters.mapNotNull { revision.chapterOrder[it] }.sorted())
+        return stored
+            .copy(
+                state = BookAnalysisStatus.State.ANALYZED,
+                chaptersDone = revision.analyzedChapters.mapNotNull { revision.chapterOrder[it] }.sorted(),
+            )
     }
 
     /** 各条目本人累计模型用量；秒传且未自行分析的条目为全 0。 */
-    fun bookUsage(bookIds: Collection<BookId>, userId: String?): Map<BookId, TaskUsage> =
-        if (userId == null) bookIds.associateWith { TaskUsage() } else ledger.usageByItem(userId, bookIds)
+    fun bookUsage(
+        bookIds: Collection<BookId>,
+        userId: String?,
+    ): Map<BookId, TaskUsage> = if (userId == null) bookIds.associateWith { TaskUsage() } else ledger.usageByItem(userId, bookIds)
 
-    fun readChapter(bookId: BookId, order: Int) = library.readChapter(items.resultBookId(bookId), order)
+    fun readChapter(
+        bookId: BookId,
+        order: Int,
+    ) = library.readChapter(items.resultBookId(bookId), order)
+
+    /** 某章（阅读序号）的账本数据：已发布后严格按已发布版本的 revision_extraction 读取，不泄露未发布的重跑抽取。 */
+    fun chapterLedger(
+        bookId: BookId,
+        order: Int,
+    ): ChapterLedgerData {
+        val actualId = items.resultBookId(bookId)
+        val chapter =
+            library.listChapters(actualId).firstOrNull { it.order == order }
+                ?: throw AppException(ErrorCode.NOT_FOUND, "章节不存在：${bookId.value} 第 $order 章")
+        val revision = revisions.findPublished(actualId)
+        val stored =
+            when {
+                revision != null -> {
+                    if (chapter.id in revision.analyzedChapters) extractions.findForRevision(revision.id, chapter.id) else null
+                }
+
+                examples.slug(bookId) != null -> {
+                    null
+                }
+
+                else -> {
+                    extractions.findCurrent(chapter.id)
+                }
+            }
+        val found = stored ?: throw AppException(ErrorCode.NOT_FOUND, "第 $order 章尚未分析")
+        return ChapterLedgerData(found, library.readChapter(chapter.id), revision)
+    }
 
     /** 某章（阅读序号）当前的抽取结果；该章尚未分析抛 NOT_FOUND。 */
     fun chapterExtraction(
         bookId: BookId,
         order: Int,
-    ): StoredExtraction {
-        val actualId = items.resultBookId(bookId)
-        val chapter =
-            library.listChapters(actualId).firstOrNull { it.order == order }
-                ?: throw AppException(ErrorCode.NOT_FOUND, "章节不存在：${bookId.value} 第 $order 章")
-        val stored =
-            if (examples.slug(bookId) != null) {
-                val revision = revisions.findPublished(actualId)
-                if (revision == null || chapter.id !in revision.analyzedChapters) {
-                    null
-                } else {
-                    extractions.findPublished(actualId, chapter.id)
-                }
-            } else {
-                extractions.findCurrent(chapter.id)
-            }
-        return stored ?: throw AppException(ErrorCode.NOT_FOUND, "第 $order 章尚未分析")
-    }
+    ): StoredExtraction = chapterLedger(bookId, order).stored
 }

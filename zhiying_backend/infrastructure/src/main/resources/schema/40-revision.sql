@@ -25,12 +25,3 @@ CREATE TABLE IF NOT EXISTS revision_extraction (
     extraction_id TEXT NOT NULL REFERENCES chapter_extraction (extraction_id),
     PRIMARY KEY (revision_id, chapter_id)
 );
-
--- 兼容已有结果：只在没有运行中任务时补齐旧版本的抽取快照。
-INSERT OR IGNORE INTO revision_extraction (revision_id, chapter_id, extraction_id)
-SELECT p.revision_id, c.chapter_id, c.extraction_id
-FROM published_revision p
-JOIN chapter_extraction_current c ON c.book_id = p.book_id
-WHERE NOT EXISTS (
-    SELECT 1 FROM analysis_task t WHERE t.book_id = p.book_id AND t.status = 'RUNNING'
-);

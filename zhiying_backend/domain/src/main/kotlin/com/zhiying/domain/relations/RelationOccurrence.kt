@@ -1,3 +1,4 @@
+// 关系记录与出图准入判断。
 package com.zhiying.domain.relations
 
 import com.zhiying.domain.library.ChapterId
@@ -33,7 +34,7 @@ data class RelationOccurrence(
     val candidate: CandidateId,
     val evidence: List<EvidenceRef>,
     val assessment: RelationAssessment,
-    /** 原文称谓（如「妹妹」），决定出图措辞；兜底生成或旧数据为 null。 */
+    /** 原文称谓（如「妹妹」），决定出图措辞。 */
     val term: String? = null,
 ) {
     init {
@@ -53,14 +54,4 @@ data class RelationOccurrence(
 
     /** 是否已准入。 */
     val admitted: Boolean get() = admission() == Admission.Admitted
-
-    /**
-     * 用定向补查的结论替换当前判断，返回新记录，不就地改写。
-     * 只有未决记录可以补查；已成立或已否定的判断不再复核。
-     */
-    fun recheck(result: RelationAssessment): RelationOccurrence {
-        require(assessment.verdict is SemanticVerdict.Undetermined) { "只有未决记录可以补查" }
-        require(result.source == AssessmentSource.TARGETED_RECHECK) { "补查结论必须来自定向补查" }
-        return copy(assessment = result)
-    }
 }

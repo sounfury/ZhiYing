@@ -8,10 +8,9 @@ import com.zhiying.application.library.BookRepository
 import com.zhiying.application.library.ChapterRecord
 import com.zhiying.application.library.ShelfItem
 import com.zhiying.application.library.ShelfItemStore
+import com.zhiying.domain.extraction.ExtractionId
 import com.zhiying.domain.library.BookId
 import com.zhiying.domain.library.SourceFileRef
-import com.zhiying.infrastructure.persistence.analysis.toDomain
-import com.zhiying.infrastructure.persistence.analysis.toRecord
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.support.TransactionTemplate
@@ -96,7 +95,7 @@ class SqliteShelfItemStore(
             for (stored in extractions) {
                 val old = stored.extraction
                 val target = newChapters.getValue(oldOrder.getValue(old.chapterId))
-                val relocated = old.toRecord().copy(id = UUID.randomUUID().toString(), chapterId = target.outline.id.value).toDomain()
+                val relocated = old.relocate(ExtractionId(UUID.randomUUID().toString()), target.outline.id)
                 this.extractions.save(book.book.id, stored.taskId, relocated, stored.warnings)
             }
             val column = if (pending) "pending_book_id" else "book_id"

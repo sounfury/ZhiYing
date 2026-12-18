@@ -1,3 +1,4 @@
+// 关系的语义判断与判断来源。
 package com.zhiying.domain.relations
 
 /**
@@ -33,16 +34,7 @@ enum class UndeterminedReason {
 
 /** 语义判断的来源。 */
 enum class AssessmentSource {
-    /** 章 Agent 读章时的首次判断。 */
     CHAPTER_READING,
-
-    /** 针对明确未决的硬 / 中关系做的有限补查。 */
-    TARGETED_RECHECK,
-
-    /** 强关系否定后，AI 依据实际交流生成软兜底时的判断。 */
-    SOFT_FALLBACK,
-
-    /** 两端都是路人时，由规则直接给出最粗软标签「相识」，不调用模型。 */
     RULE,
 }
 

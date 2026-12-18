@@ -7,9 +7,7 @@ import com.zhiying.application.analyze.run.TaskId
 import com.zhiying.application.analyze.run.TaskUsage
 import com.zhiying.domain.library.BookId
 import com.zhiying.application.quota.UsageLedger
-import org.springframework.beans.factory.InitializingBean
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization
-import org.springframework.context.annotation.DependsOn
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.support.TransactionTemplate
@@ -17,19 +15,11 @@ import java.time.Instant
 
 @Repository
 @DependsOnDatabaseInitialization
-@DependsOn("instantReuseMigration")
 class SqliteUsageLedger(
     private val jdbc: JdbcClient,
     private val transactions: TransactionTemplate,
     private val tasks: AnalysisTaskStore,
-) : UsageLedger,
-    InitializingBean {
-    override fun afterPropertiesSet() {
-        // CREATE IF NOT EXISTS 不会给已有表补列，保留已有书与任务，仅补首次读取标记。
-        val columns = jdbc.sql("PRAGMA table_info(analysis_task_chapter)").query { rs, _ -> rs.getString("name") }.list()
-        if ("started_at" !in columns) jdbc.sql("ALTER TABLE analysis_task_chapter ADD COLUMN started_at TEXT").update()
-    }
-
+) : UsageLedger {
     override fun usedChars(userId: String): Long =
         jdbc
             .sql(
