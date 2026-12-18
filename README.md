@@ -84,7 +84,7 @@ npm run build
 
 数据库与源文件默认在 `zhiying_backend/data/`，可通过 `ZHIYING_DATA_DIR` 改为持久目录。账号上线只新增表并补齐无主书归属，保留现有数据库，不需要删库重建。`ZHIYING_ADMIN_PASSWORD` 用于首次创建管理员，修改它不能重置已有账号。
 
-管理员上传并分析书后，在 `zhiying.examples.books` 配置固定 slug 到书 ID 的映射；现有 `portrait-of-the-artist` 可通过 `ZHIYING_EXAMPLE_PORTRAIT_ID` 指定书 ID。重启加载配置，只有已发布结果的配置示例对访客开放，公开链接使用 `/?example=portrait-of-the-artist`。管理员可重新分析配置示例，发布前访客继续看上一版；示例书不能删除或清空分析，管理员也不能读取其他用户的私有书。
+管理员上传并分析书后，可直接在后台「设置」页签将本人名下的书设为/取消公开示例并绑定固定 slug（即时生效，无需重启），也兼容通过 `zhiying.examples.books` / `ZHIYING_EXAMPLE_PORTRAIT_ID` 静态配置。只有已发布结果的示例书对访客开放，公开链接使用 `/?example=<slug>`。管理员可重新分析配置示例，发布前访客继续看上一版；示例书不能删除或清空分析，管理员也不能读取或公开其他用户的私有书。
 
 原 `examples.public-only` / `ZHIYING_PUBLIC_ONLY` 开关已移除，不再用切换公开模式取得维护权限；维护须登录管理员账号。不同用户上传同一文件仅共用摘要对应的源文件，各自的书、章节、任务与结果独立，尚无秒传。
 

@@ -51,7 +51,23 @@ export type SettingItem = {
 }
 export type SettingGroup = { group: string; label: string; items: SettingItem[] }
 
+export type AdminExampleBook = {
+  book_id: string
+  title: string
+  author: string
+  status: string
+  example_slug: string | null
+  published: boolean
+}
+
 const settingUrl = (group: string, key: string) => `/api/admin/settings/${encodeURIComponent(group)}/${encodeURIComponent(key)}`
 export const getSettings = () => request<SettingGroup[]>('/api/admin/settings')
 export const saveSetting = (group: string, key: string, value: number | string) => request<void>(settingUrl(group, key), { method: 'PUT', headers: json, body: JSON.stringify({ value }) })
 export const resetSetting = (group: string, key: string) => request<void>(settingUrl(group, key), { method: 'DELETE' })
+
+const exampleUrl = (bookId: string) => `/api/admin/examples/${encodeURIComponent(bookId)}`
+export const getExampleBooks = () => request<AdminExampleBook[]>('/api/admin/examples')
+export const assignExampleBook = (bookId: string, slug: string) => request<AdminExampleBook>(exampleUrl(bookId), {
+  method: 'PUT', headers: json, body: JSON.stringify({ slug }),
+})
+export const removeExampleBook = (bookId: string) => request<void>(exampleUrl(bookId), { method: 'DELETE' })

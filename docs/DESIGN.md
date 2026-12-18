@@ -293,7 +293,9 @@ V2 彻底取消多轮工具循环 Agent，全流程收敛为 **4 个无状态结
 
 ### 5.7 后台管理与生效模型配置
 
-产品规则见 [PRD §5.15](./PRD.md#515-后台管理)。`/admin` 与 `/api/admin/*` 仅管理员可见，包含用量、模型、评测、账号与反馈五个页签。
+产品规则见 [PRD §5.15](./PRD.md#515-后台管理)。`/admin` 与 `/api/admin/*` 仅管理员可见，包含用量、模型、设置、评测、账号与反馈六个页签。
+
+- **示例书管理**：`/api/admin/examples` 允许管理员将本人名下的书设为或取消公开示例并绑定固定 slug（写入 `app_settings` 的 `examples` 组，与静态 `zhiying.examples.books` 合并，即时生效，严禁公开其他用户的私有书）。
 
 - **token 展示边界**：书列表/详情、任务快照与 SSE 仅管理员返回 `token_usage` 与请求数；普通用户与访客不返回该字段。
 - **用量看板**：直查 `usage_ledger`（`/api/admin/usage/daily?days=30`、`/users`、`/books`），今日在登记锁内叠加未结算任务的实时 token。

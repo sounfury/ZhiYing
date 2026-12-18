@@ -9,9 +9,13 @@ import com.zhiying.application.analyze.run.AnalysisRunner
 import com.zhiying.application.analyze.run.AnalysisTask
 import com.zhiying.application.analyze.run.TaskStatus
 import com.zhiying.application.diagnostics.ModelFailure
+import com.zhiying.application.error.AppException
+import com.zhiying.application.error.ErrorCode
 import com.zhiying.application.graphquery.RevisionStore
 import com.zhiying.application.importbook.ImportBook
+import com.zhiying.application.library.BookAccess
 import com.zhiying.application.library.ShelfItems
+import com.zhiying.application.removal.BookRemoval
 import com.zhiying.application.llm.ModelCallBudget
 import com.zhiying.application.llm.ModelCallControl
 import com.zhiying.application.llm.ModelSettings
@@ -27,6 +31,8 @@ import com.zhiying.domain.library.TextRevision
 import com.zhiying.domain.relations.BuiltInRelationTypes
 import com.zhiying.domain.v2.ChapterChunker
 import com.zhiying.web.analysis.AnalysisPayloads
+import com.zhiying.web.books.AssignExampleRequest
+import com.zhiying.web.books.ExampleBooksController
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.getBean
 import java.util.concurrent.CountDownLatch
@@ -51,7 +57,7 @@ class AnalysisRunnerIntegrationTest {
                     importer
                         .import("隔离测试.txt", content, admin)
                         .overview.book.id
-                check(awaitTask(queries, bookA) { runner.startFull(bookA, null, false, admin) }.status == TaskStatus.COMPLETED)
+                check(awaitTask(queries, runner, bookA) { runner.startFull(bookA, null, false, admin) }.status == TaskStatus.COMPLETED)
 
                 // 1. 验证章节账本已把局部引用映射成真实全书人物 ID
                 val ledger1 = queries.chapterLedger(bookA, 1)
@@ -66,7 +72,7 @@ class AnalysisRunnerIntegrationTest {
 
                 // 2. 强制重跑：第 1 章写入未发布新摘要，第 2 章失败，任务不发布
                 mode.set("fail_ch2")
-                check(awaitTask(queries, bookA) { runner.startFull(bookA, null, true, admin) }.status == TaskStatus.FAILED)
+                check(awaitTask(queries, runner, bookA) { runner.startFull(bookA, null, true, admin) }.status == TaskStatus.FAILED)
                 check(
                     queries
                         .chapterLedger(bookA, 1)
@@ -81,7 +87,7 @@ class AnalysisRunnerIntegrationTest {
                 check(importedB.reused)
                 mode.set("rerun_ch3")
                 check(
-                    awaitTask(queries, importedB.overview.book.id) { runner.rerunChapter(importedB.overview.book.id, 3, userB) }.status ==
+                    awaitTask(queries, runner, importedB.overview.book.id) { runner.rerunChapter(importedB.overview.book.id, 3, userB) }.status ==
                         TaskStatus.COMPLETED,
                 )
                 check(
@@ -103,14 +109,14 @@ class AnalysisRunnerIntegrationTest {
                         .also { check(it.reused) }
                         .overview.book.id
                 mode.set("fail_ch2")
-                check(awaitTask(queries, bookC) { runner.startFull(bookC, null, true, userC) }.status == TaskStatus.FAILED)
+                check(awaitTask(queries, runner, bookC) { runner.startFull(bookC, null, true, userC) }.status == TaskStatus.FAILED)
                 check(
                     queries
                         .chapterLedger(bookC, 1)
                         .stored.extraction.summary == "首版第一章摘要",
                 )
                 mode.set("rerun_ch3")
-                check(awaitTask(queries, bookC) { runner.rerunChapter(bookC, 3, userC) }.status == TaskStatus.COMPLETED)
+                check(awaitTask(queries, runner, bookC) { runner.rerunChapter(bookC, 3, userC) }.status == TaskStatus.COMPLETED)
                 check(
                     queries
                         .chapterLedger(bookC, 1)
@@ -121,6 +127,43 @@ class AnalysisRunnerIntegrationTest {
                         .chapterLedger(bookC, 3)
                         .stored.extraction.summary == "重跑第三章摘要",
                 )
+            }
+        }
+    }
+
+    @Test
+    fun `管理员后台动态设为和取消示例书立即生效，且不能公开他人私有书`() {
+        withLibrary("../eval/benchmarks", live = false) { ctx ->
+            Stub { req -> handleIsolationStub("v1", req) }.use { stub ->
+                ctx.configureStub(stub)
+                val accounts = ctx.getBean<Accounts>()
+                val admin = requireNotNull(ctx.getBean<AccountStore>().administrator())
+                val importer = ctx.getBean<ImportBook>()
+                val runner = ctx.getBean<AnalysisRunner>()
+                val queries = ctx.getBean<AnalysisQueries>()
+                val access = ctx.getBean<BookAccess>()
+                val removal = ctx.getBean<BookRemoval>()
+                val examples = ctx.getBean<ExampleBooksController>()
+
+                val adminBook = importer.import("示例书.txt", sampleTxtBook(2), admin).overview.book.id
+                check(awaitTask(queries, runner, adminBook) { runner.startFull(adminBook, null, false, admin) }.status == TaskStatus.COMPLETED)
+                check(access.list(null).isEmpty())
+
+                val assigned = examples.assign(admin, adminBook.value, AssignExampleRequest("karamazov-demo"))
+                check(assigned.exampleSlug == "karamazov-demo" && assigned.published)
+                check(access.list(null).map { it.itemId } == listOf(adminBook))
+                val blocked = runCatching { removal.deleteBook(adminBook) }.exceptionOrNull()
+                check((blocked as? AppException)?.code == ErrorCode.READ_ONLY)
+
+                val invite = accounts.createInvitation(admin, maxUses = 1)
+                val other = accounts.register("private_reader", "password123", invite.code).user
+                val privateBook = importer.import("私有书.txt", sampleTxtBook(3), other).overview.itemId
+                val denied = runCatching { examples.assign(admin, privateBook.value, AssignExampleRequest("leak")) }.exceptionOrNull()
+                check((denied as? AppException)?.code == ErrorCode.FORBIDDEN)
+
+                examples.remove(admin, adminBook.value)
+                check(access.list(null).isEmpty())
+                check(examples.list(admin).first { it.bookId == adminBook.value }.exampleSlug == null)
             }
         }
     }
@@ -142,14 +185,14 @@ class AnalysisRunnerIntegrationTest {
                 val revisions = ctx.getBean<RevisionStore>()
                 val items = ctx.getBean<ShelfItems>()
 
-                check(awaitTask(queries, bookId) { runner.startFull(bookId, null, false, admin) }.status == TaskStatus.COMPLETED)
-                check(awaitTask(queries, bookId) { runner.startFull(bookId, 2, false, admin) }.status == TaskStatus.COMPLETED)
+                check(awaitTask(queries, runner, bookId) { runner.startFull(bookId, null, false, admin) }.status == TaskStatus.COMPLETED)
+                check(awaitTask(queries, runner, bookId) { runner.startFull(bookId, 2, false, admin) }.status == TaskStatus.COMPLETED)
                 val rev2 = requireNotNull(revisions.findPublished(items.resultBookId(bookId)))
                 check(rev2.analyzedChapters.size == 2)
                 val jiaIdBefore = rev2.persons.first { it.displayName == "甲" }.id
 
                 failFaction.set(true)
-                val rerun = awaitTask(queries, bookId) { runner.rerunChapter(bookId, 1, admin) }
+                val rerun = awaitTask(queries, runner, bookId) { runner.rerunChapter(bookId, 1, admin) }
                 check(rerun.status == TaskStatus.COMPLETED)
                 check(rerun.message?.contains("未生成势力分区") == true)
                 val rev3 = requireNotNull(revisions.findPublished(items.resultBookId(bookId)))
@@ -233,6 +276,7 @@ class AnalysisRunnerIntegrationTest {
 
     private fun awaitTask(
         queries: AnalysisQueries,
+        runner: AnalysisRunner,
         bookId: BookId,
         start: () -> AnalysisTask,
     ): AnalysisTask {
@@ -240,7 +284,7 @@ class AnalysisRunnerIntegrationTest {
         val deadline = System.currentTimeMillis() + 15_000L
         while (System.currentTimeMillis() < deadline) {
             val cur = queries.currentTask(bookId)
-            if (cur != null && cur.id == started.id && !cur.active) return cur
+            if (cur != null && cur.id == started.id && !cur.active && !runner.hasUnsettledTask(started.bookId)) return cur
             Thread.sleep(30)
         }
         error("分析任务等待超时：${started.id.value}")

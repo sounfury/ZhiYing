@@ -1,6 +1,7 @@
-/** 管理员设置页签：按组列出后台可调项（用量上限、各步骤提示词及其参数），显示当前值与是否改过，可保存或恢复默认；提示词参数就地显示在用到它的提示词下。 */
+/** 管理员设置页签：管理公开示例书，并按组列出后台可调项（用量上限、各步骤提示词及其参数），显示当前值与是否改过，可保存或恢复默认。 */
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { getSettings, resetSetting, saveSetting, type SettingGroup, type SettingItem } from './adminApi'
+import ExampleBooksCard from './ExampleBooksCard'
 
 const MIB = 1024 * 1024
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -21,6 +22,7 @@ export default function SettingsPanel() {
       <p className="hint">保存后对之后的上传与启动的分析生效，不用重启；正在运行的任务继续使用启动时的提示词。改过提示词后原结果不能再秒传，继续分析时用旧提示词读的章会重读。</p>
     </div></header>
     {error && <p className="adm-note err" role="alert">{error}</p>}
+    <ExampleBooksCard />
     {!groups && !error && <p className="adm-empty" role="status">正在加载设置…</p>}
     {groups?.filter((g) => g.group !== 'params').map((g) => <div className="adm-card" key={g.group}>
       <div className="adm-card-head"><h3>{g.label}</h3></div>
