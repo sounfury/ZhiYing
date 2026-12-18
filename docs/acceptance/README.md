@@ -12,7 +12,7 @@
 | [02-person-identity.feature](02-person-identity.feature) | 别名归属、同名歧义、上下文指代、无姓名人物、稳定身份 | §5.3 |
 | [03-relations-and-fallback.feature](03-relations-and-fallback.feature) | 多标签、软兜底、强关系否定后的顺序、未决与失败、跨章汇总 | §5.5 |
 | [04-evidence-and-review.feature](04-evidence-and-review.feature) | 基础证据、摘录反馈、清晰关系直接准入、有限补查、逐项保存 | §5.6 |
-| [05-graph-and-export.feature](05-graph-and-export.feature) | 按章过滤、章节聚焦、例外保留、聚焦、证据详情、JSON 与 PNG 导出 | §5.7 |
+| [05-graph-and-export.feature](05-graph-and-export.feature) | 按章过滤、章节聚焦、例外保留、聚焦、证据详情、局部族谱排布与族谱专视、JSON 与 PNG 导出 | §5.7（含 §5.7.7） |
 | [06-groups.feature](06-groups.feature) | 团体与边正交、多归属、百人分区、降级提示 | §3.1、§4.4、§5.7.4 |
 | [07-instant-reuse.feature](07-instant-reuse.feature) | 秒传命中与不命中、额度、分叉后互不影响、重复上传、隐私 | §5.14 |
 | [08-admin.feature](08-admin.feature) | 后台角色权限、用量聚合、token 隐藏、模型快照与恢复、连接凭据边界、反馈页签 | §5.9、§5.15–5.16 |

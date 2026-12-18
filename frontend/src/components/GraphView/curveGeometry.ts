@@ -1,9 +1,10 @@
-/** 用整段贝塞尔曲线平滑避障控制点；渲染、避障和文字定位共用同一几何，路径不保留折线拐角。 */
+/** 用平滑贝塞尔曲线或正交圆角折线表达边路径；渲染、避障和文字定位共用同一几何。 */
 import { distance, type Point } from './geometry'
 
 type MoveCommand = ['M', number, number]
+type LineCommand = ['L', number, number]
 type CubicCommand = ['C', number, number, number, number, number, number]
-export type CurvePath = [MoveCommand, ...CubicCommand[]]
+export type CurvePath = [MoveCommand, ...(CubicCommand | LineCommand)[]]
 
 export function curvePath(points: Point[]): CurvePath {
   const start = points[0], end = points[points.length - 1]
@@ -31,20 +32,84 @@ export function curvePath(points: Point[]): CurvePath {
   return path
 }
 
-export function sampleCurve(points: Point[]): Point[] {
-  const commands = curvePath(points)
-  const sampled = [points[0]]
-  let from = points[0]
-  for (let i = 1; i < commands.length; i++) {
-    const c = commands[i] as CubicCommand
-    const control1 = { x: c[1], y: c[2] }, control2 = { x: c[3], y: c[4] }, to = { x: c[5], y: c[6] }
-    const polygonLength = distance(from, control1) + distance(control1, control2) + distance(control2, to)
-    const steps = Math.max(16, Math.min(160, Math.ceil(polygonLength / 8)))
-    for (let j = 1; j <= steps; j++) {
-      const t = j / steps, u = 1 - t
-      sampled.push({ x: u ** 3 * from.x + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t ** 3 * c[5], y: u ** 3 * from.y + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t ** 3 * c[6] })
+/** 族谱分支用的圆角折线：保留横平竖直主干，只在拐角处切出固定半径的圆润倒角。 */
+export function orthoPath(points: Point[], cornerRadius = 10): CurvePath {
+  const clean: Point[] = []
+  for (const pt of points) {
+    const prev = clean[clean.length - 1]
+    if (!prev || distance(prev, pt) > 0.5) clean.push(pt)
+  }
+  if (clean.length < 2) {
+    const p = clean[0] ?? { x: 0, y: 0 }
+    return [['M', p.x, p.y], ['L', p.x, p.y]]
+  }
+  const path: CurvePath = [['M', clean[0].x, clean[0].y]]
+  if (clean.length === 2) {
+    path.push(['L', clean[1].x, clean[1].y])
+    return path
+  }
+  for (let i = 1; i < clean.length - 1; i++) {
+    const prev = clean[i - 1], curr = clean[i], next = clean[i + 1]
+    const d1 = distance(prev, curr), d2 = distance(curr, next)
+    const r = Math.min(cornerRadius, d1 / 2, d2 / 2)
+    if (r < 0.8) {
+      path.push(['L', curr.x, curr.y])
+      continue
     }
-    from = to
+    const p1 = { x: curr.x - ((curr.x - prev.x) * r) / d1, y: curr.y - ((curr.y - prev.y) * r) / d1 }
+    const p2 = { x: curr.x + ((next.x - curr.x) * r) / d2, y: curr.y + ((next.y - curr.y) * r) / d2 }
+    path.push(['L', p1.x, p1.y])
+    path.push([
+      'C',
+      p1.x + ((curr.x - p1.x) * 2) / 3,
+      p1.y + ((curr.y - p1.y) * 2) / 3,
+      p2.x + ((curr.x - p2.x) * 2) / 3,
+      p2.y + ((curr.y - p2.y) * 2) / 3,
+      p2.x,
+      p2.y,
+    ])
+  }
+  const last = clean[clean.length - 1]
+  path.push(['L', last.x, last.y])
+  return path
+}
+
+export function sampleCommands(commands: CurvePath): Point[] {
+  const start = { x: commands[0][1], y: commands[0][2] }
+  const sampled = [start]
+  let from = start
+  for (let i = 1; i < commands.length; i++) {
+    const c = commands[i]
+    if (c[0] === 'L') {
+      const to = { x: c[1], y: c[2] }
+      const len = distance(from, to)
+      const steps = Math.max(1, Math.min(40, Math.ceil(len / 14)))
+      for (let j = 1; j <= steps; j++) {
+        const t = j / steps
+        sampled.push({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t })
+      }
+      from = to
+    } else if (c[0] === 'C') {
+      const control1 = { x: c[1], y: c[2] }, control2 = { x: c[3], y: c[4] }, to = { x: c[5], y: c[6] }
+      const polygonLength = distance(from, control1) + distance(control1, control2) + distance(control2, to)
+      const steps = Math.max(8, Math.min(160, Math.ceil(polygonLength / 8)))
+      for (let j = 1; j <= steps; j++) {
+        const t = j / steps, u = 1 - t
+        sampled.push({
+          x: u ** 3 * from.x + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t ** 3 * c[5],
+          y: u ** 3 * from.y + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t ** 3 * c[6],
+        })
+      }
+      from = to
+    }
   }
   return sampled
+}
+
+export function sampleCurve(points: Point[]): Point[] {
+  return sampleCommands(curvePath(points))
+}
+
+export function sampleOrtho(points: Point[], cornerRadius = 10): Point[] {
+  return sampleCommands(orthoPath(points, cornerRadius))
 }

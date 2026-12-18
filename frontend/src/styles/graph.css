@@ -919,6 +919,124 @@
   background: var(--line);
 }
 
+.fx-crumb-gen {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.fx-crumb-gen .crumb-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fx-crumb-gen .crumb-select {
+  font: inherit;
+  font-family: var(--serif);
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px 6px;
+  max-width: 220px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.fx-crumb-gen .crumb-meta {
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.fx-crumb-gen .crumb-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.fx-crumb-gen .crumb-toggle input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* ── 底部轻提示胶囊：大型多代宗族书引导查看族谱（PRD §5.7.7 B） ── */
+.fx-gen-prompt {
+  z-index: 4;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 7px 14px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  max-width: calc(100% - 28px);
+}
+
+/* 图加载提示和族谱入口同时出现时，给入口留出独立的点击区域。 */
+.app:has(.fx-gen-prompt) .toast {
+  bottom: 78px;
+}
+
+.fx-gen-prompt b {
+  font-family: var(--serif);
+  color: var(--ink);
+}
+
+.fx-gen-prompt .btn-gen-open {
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fx-gen-prompt .btn-gen-open:hover {
+  filter: brightness(1.06);
+}
+
+.fx-gen-prompt .btn-gen-close {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fx-gen-prompt .btn-gen-close:hover {
+  background: var(--panel-2);
+  color: var(--ink);
+}
+
+.gen-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--canvas);
+}
+
+.gen-empty-actions {
+  margin-top: 12px;
+}
+
+.feedback-group .gen-group-btn {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 @media (min-width: 901px) and (max-width: 1180px) {
   .fx-crumb {
     top: 146px;
@@ -1041,5 +1159,14 @@
   /* 底部让给横排工具条 */
   .fx-crumb {
     bottom: 64px;
+  }
+
+  .app:has(.fx-gen-prompt, .fx-crumb-gen) .toast {
+    bottom: 162px;
+  }
+
+  .fx-gen-prompt {
+    bottom: 70px;
+    white-space: normal;
   }
 }

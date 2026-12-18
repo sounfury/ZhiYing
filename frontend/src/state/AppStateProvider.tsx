@@ -2,7 +2,7 @@
  * 全局应用状态：当前书、章节聚焦与过滤、图数据、选中与人物聚焦、侧栏页签、分析任务、导出、人名册与章节结果。
  * 只做编排（读接口、调 hook、写状态），具体展示交给各组件。
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   analysisChapters,
   clearAnalysis,
@@ -14,7 +14,13 @@ import {
   type BookMeta,
 } from '../api'
 import { bookLink, readBookLink } from '../bookLinks'
-import type { FocusRequest, LayoutMode } from '../components/GraphView'
+import {
+  extractFamilies,
+  familyOfPerson,
+  type FocusRequest,
+  type GenealogySelection,
+  type LayoutMode,
+} from '../components/GraphView'
 import type { PersonHit } from '../components/PersonSearch'
 import { useBooks } from '../hooks/useBooks'
 import { useCast } from '../hooks/useCast'
@@ -101,7 +107,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     categoryFilter,
   }
 
-  const { graph, graphLoading, loadGraph } = useGraphData(readableBookId, filters, chapterLabel)
+  const [genealogyFamilyId, setGenealogyFamilyId] = useState<GenealogySelection | null>(null)
+  const resetNotice = useRef(false)
+  const { graph: filteredGraph, familyGraph, graphLoading, loadGraph } = useGraphData(readableBookId, filters, chapterLabel)
+  const graph = genealogyFamilyId && familyGraph ? familyGraph : filteredGraph
   const relationTypes = useRelationTypes(readableBookId, graph)
 
   /** 切换章节聚焦：单章不在可选范围时回落第一章；区间两端收到最近的正文章节，从「全书」切来时缺省为整本 */
@@ -158,7 +167,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     refresh: refreshFocusLedger,
   } = useLedger(readableBookId, chapterFocus.mode === 'single' ? chapterFocus.to : '')
 
-  const [layoutMode, setLayoutMode] = useState<LayoutMode>('faction')
+  const [layoutMode, setLayoutModeRaw] = useState<LayoutMode>('faction')
   const [selectedFactions, setSelectedFactions] = useState<string[]>([])
 
   useEffect(() => {
@@ -170,8 +179,74 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const [selectedEdge, setSelectedEdge] = useState<AppStateValue['selectedEdge']>(null)
   const [selectedNode, setSelectedNode] = useState<AppStateValue['selectedNode']>(null)
-  const [egoPersonId, setEgoPersonId] = useState<string | null>(null)
+  const [egoPersonId, setEgoPersonIdRaw] = useState<string | null>(null)
+  const [genealogyShowNonKin, setGenealogyShowNonKin] = useState(false)
+  const [dismissedPromptBooks, setDismissedPromptBooks] = useState<string[]>([])
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null)
+
+  const genealogyFamilies = useMemo(() => (familyGraph ? extractFamilies(familyGraph) : []), [familyGraph])
+
+  const setEgoPersonId = useCallback((id: string | null) => {
+    if (id) setGenealogyFamilyId(null)
+    setEgoPersonIdRaw(id)
+  }, [])
+
+  const setLayoutMode = useCallback((mode: LayoutMode) => {
+    setGenealogyFamilyId(null)
+    setLayoutModeRaw(mode)
+  }, [])
+
+  const dismissGenealogyPrompt = useCallback(() => {
+    if (!bookId) return
+    try {
+      localStorage.setItem(`zhiying.genealogy.${bookId}`, 'dismissed')
+    } catch { /* 禁止本地存储时仍在本次会话内生效。 */ }
+    setDismissedPromptBooks((prev) => (prev.includes(bookId) ? prev : [...prev, bookId]))
+  }, [bookId])
+
+  const openGenealogy = useCallback(
+    (target?: GenealogySelection | null, focusPersonId?: string) => {
+      if (target === null) {
+        setGenealogyFamilyId(null)
+        return
+      }
+      setEgoPersonIdRaw(null)
+      dismissGenealogyPrompt()
+      // 族谱视图按完整血缘骨架排布，若存在冲突的关系筛选则自动重置并提示（PRD §5.7.7）
+      if (categoryFilter.length > 0 || typeFilter.length > 0) {
+        setCategoryFilter([])
+        setTypeFilter([])
+        resetNotice.current = true
+      }
+      const anchorPerson = focusPersonId ?? selectedNode?.person_id ?? null
+      const anchorFamily = anchorPerson ? familyOfPerson(genealogyFamilies, anchorPerson) : undefined
+      const resolved = target ?? anchorFamily?.id ?? genealogyFamilies[0]?.id
+      if (!resolved) {
+        setMsg('当前范围内尚无成型族谱（需至少 4 人且跨 2 代）')
+        return
+      }
+      setGenealogyFamilyId(resolved)
+      setSelectedEdge(null)
+      if (resolved !== 'all' && resolved !== anchorFamily?.id) setSelectedNode(null)
+      if (focusPersonId) {
+        const hit = familyGraph?.nodes.find((n) => n.person_id === focusPersonId) ?? null
+        if (hit) setSelectedNode(hit)
+        setFocusRequest((prev) => ({ personId: focusPersonId, nonce: (prev?.nonce ?? 0) + 1 }))
+      }
+    },
+    [dismissGenealogyPrompt, categoryFilter.length, typeFilter.length, selectedNode, genealogyFamilies, familyGraph],
+  )
+
+  const toggleGenealogy = useCallback(() => {
+    if (genealogyFamilyId) openGenealogy(null)
+    else openGenealogy()
+  }, [genealogyFamilyId, openGenealogy])
+
+  const showGenealogyPrompt = useMemo(() => {
+    if (!bookId || dismissedPromptBooks.includes(bookId)) return false
+    try { return localStorage.getItem(`zhiying.genealogy.${bookId}`) !== 'dismissed' }
+    catch { return true }
+  }, [bookId, dismissedPromptBooks])
 
   const [sideTab, setSideTab] = useState<SideTab>('detail')
   const openSide = setSideTab
@@ -191,7 +266,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const handleLoadGraph = useCallback(async () => {
     setError('')
-    setEgoPersonId(null)
+    setEgoPersonIdRaw(null)
     const { error: err, msg: m } = await loadGraph()
     if (err.startsWith('409:') && bookId) {
       try {
@@ -206,7 +281,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         // Fall through to the original graph error.
       }
     }
+    if (!err && !m) return
     setError(err)
+    if (resetNotice.current) {
+      resetNotice.current = false
+      if (!err) {
+        setMsg('已重置关系筛选以显示完整族谱')
+        return
+      }
+    }
     setMsg((previous) => !err && previous === REUSE_MESSAGE ? previous : m)
   }, [bookId, loadGraph])
 
@@ -319,12 +402,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setMsg(message)
         const uploaded = (await refreshBooks()).find((b) => b.book_id === res.book_id)
         if (uploaded) window.history.replaceState(null, '', bookLink(window.location.href, uploaded, ALL_BOOK_FOCUS, null))
-        setInitialLink({ example: '', book: res.book_id, person: '', chapterFocus: ALL_BOOK_FOCUS })
+        setInitialLink({ example: '', book: res.book_id, person: '', family: '', view: '', chapterFocus: ALL_BOOK_FOCUS })
         setBookId(res.book_id)
         setChapterFocusRaw(ALL_BOOK_FOCUS)
         setTypeFilter([])
         setCategoryFilter([])
-        setEgoPersonId(null)
+        setEgoPersonIdRaw(null)
+        setGenealogyFamilyId(null)
+        setGenealogyShowNonKin(false)
         setSelectedNode(null)
         setSelectedEdge(null)
       } catch (e) {
@@ -358,12 +443,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const handleBookChange = useCallback((newBookId: string) => {
     disconnectAnalysis()
     setMsg('')
-    setInitialLink({ example: '', book: newBookId, person: '', chapterFocus: ALL_BOOK_FOCUS })
+    setInitialLink({ example: '', book: newBookId, person: '', family: '', view: '', chapterFocus: ALL_BOOK_FOCUS })
     const book = books.find((b) => b.book_id === newBookId)
     if (book) window.history.replaceState(null, '', bookLink(window.location.href, book, ALL_BOOK_FOCUS, null))
     setBookId(newBookId)
     setChapterFocusRaw(ALL_BOOK_FOCUS)
-    setEgoPersonId(null)
+    setEgoPersonIdRaw(null)
+    setGenealogyFamilyId(null)
+    setGenealogyShowNonKin(false)
     setSelectedNode(null)
     setSelectedEdge(null)
     setTypeFilter([])
@@ -403,7 +490,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         if (id === bookId) {
           // 进度卡、选中与人物聚焦都属于旧结果；图随书详情刷新后自动重载为空
           disconnectAnalysis()
-          setEgoPersonId(null)
+          setEgoPersonIdRaw(null)
+          setGenealogyFamilyId(null)
+          setGenealogyShowNonKin(false)
           setSelectedNode(null)
           setSelectedEdge(null)
           setSelectedFactions([])
@@ -473,8 +562,21 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const node = graph?.nodes.find((n) => n.person_id === hit.personId)
       if (!node) return
 
-      setEgoPersonId(null)
-      if (
+      setEgoPersonIdRaw(null)
+      if (genealogyFamilyId) {
+        // 族谱专视下搜索导航（PRD §5.7.7）：同家族直接定位，跨家族自动切换，非家族人物退回全景
+        const hitFamily = familyOfPerson(genealogyFamilies, hit.personId)
+        if (!hitFamily) {
+          setGenealogyFamilyId(null)
+          setSelectedFactions([])
+          setMsg(`「${hit.name}」不在族谱中，已切回关系全景`)
+        } else if (genealogyFamilyId !== 'all' && genealogyFamilyId !== hitFamily.id) {
+          setGenealogyFamilyId(hitFamily.id)
+          setMsg(`已切换至「${hitFamily.name}」族谱`)
+        } else {
+          setMsg('')
+        }
+      } else if (
         selectedFactions.length &&
         (!node.primary_faction_id ||
           !selectedFactions.includes(node.primary_faction_id))
@@ -493,7 +595,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         nonce: (prev?.nonce ?? 0) + 1,
       }))
     },
-    [graph, minAppearance, selectedFactions, openSide],
+    [graph, minAppearance, genealogyFamilyId, genealogyFamilies, selectedFactions, openSide],
   )
 
   const onFocusCastPerson = useCallback(
@@ -542,27 +644,53 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   )
 
   useEffect(() => {
-    if (!initialLink.person || !graph || graph.book_id !== bookId || graphLoading) return
+    if ((!initialLink.person && !initialLink.view) || !graph || graph.book_id !== bookId || graphLoading) return
+    if (initialLink.view === 'genealogy') {
+      const fams = genealogyFamilies
+      const node = initialLink.person ? graph.nodes.find((n) => n.person_id === initialLink.person) : null
+      const picked = fams.find((f) => f.id === initialLink.family) ?? familyOfPerson(fams, initialLink.person) ?? fams[0]
+      const all = initialLink.family === 'all'
+      if (picked) {
+        setGenealogyFamilyId(all ? 'all' : picked.id)
+        dismissGenealogyPrompt()
+        if (node && (all ? familyOfPerson(fams, node.person_id) : picked.memberIds.includes(node.person_id))) {
+          setSelectedNode(node)
+          setFocusRequest({ personId: node.person_id, nonce: Date.now() })
+        }
+      } else {
+        setMsg('当前范围内尚无成型族谱，已打开关系图')
+      }
+      setInitialLink((prev) => ({ ...prev, person: '', view: '' }))
+      return
+    }
     const node = graph.nodes.find((n) => n.person_id === initialLink.person)
     if (node) {
       setSelectedNode(node)
-      setEgoPersonId(node.person_id)
+      setEgoPersonIdRaw(node.person_id)
       setFocusRequest({ personId: node.person_id, nonce: Date.now() })
     } else {
       setMsg('链接中的人物不在当前章节范围内，已打开关系图')
     }
     setInitialLink((prev) => ({ ...prev, person: '' }))
-  }, [initialLink.person, graph, bookId, graphLoading])
+  }, [initialLink.person, initialLink.view, initialLink.family, graph, bookId, graphLoading, genealogyFamilies, dismissGenealogyPrompt])
 
-  // 身份变化会重建状态树；示例链接保留当前章节与人物，登录后仍回到这张图。
+  // 无人物焦点时也保留家族选择，避免分享第二个家族后链接总是回到最大家族。
+  const currentLink = useCallback(() => {
+    if (!selectedBook) return null
+    const family = genealogyFamilyId === 'all' ? 'all' : genealogyFamilies.find((f) => f.id === genealogyFamilyId)?.id
+    return bookLink(window.location.href, selectedBook, chapterFocus, egoPersonId ?? selectedNode?.person_id ?? null,
+      genealogyFamilyId ? 'genealogy' : null, family)
+  }, [selectedBook, chapterFocus, egoPersonId, selectedNode, genealogyFamilyId, genealogyFamilies])
+
   useEffect(() => {
     if (!selectedBook?.example_slug || !graph || graphLoading) return
-    window.history.replaceState(null, '', bookLink(window.location.href, selectedBook, chapterFocus, egoPersonId ?? selectedNode?.person_id ?? null))
-  }, [selectedBook, graph, graphLoading, chapterFocus, egoPersonId, selectedNode])
+    const url = currentLink()
+    if (url) window.history.replaceState(null, '', url)
+  }, [selectedBook, graph, graphLoading, currentLink])
 
   const onShare = useCallback(async () => {
-    if (!selectedBook) return
-    const url = bookLink(window.location.href, selectedBook, chapterFocus, egoPersonId ?? selectedNode?.person_id ?? null)
+    const url = currentLink()
+    if (!url) return
     window.history.replaceState(null, '', url)
     try {
       await navigator.clipboard.writeText(url)
@@ -570,7 +698,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     } catch {
       setMsg(`当前视图链接：${url}`)
     }
-  }, [selectedBook, chapterFocus, egoPersonId, selectedNode])
+  }, [currentLink])
 
   const value = useMemo<AppStateValue>(
     () => ({
@@ -608,6 +736,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setSelectedNode,
       egoPersonId,
       setEgoPersonId,
+      genealogyFamilies,
+      genealogyFamilyId,
+      genealogyShowNonKin,
+      setGenealogyShowNonKin,
+      openGenealogy,
+      toggleGenealogy,
+      showGenealogyPrompt,
+      dismissGenealogyPrompt,
       focusRequest,
       sideTab,
       refitToken,
@@ -662,10 +798,19 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       graph,
       graphLoading,
       layoutMode,
+      setLayoutMode,
       selectedFactions,
       selectedEdge,
       selectedNode,
       egoPersonId,
+      setEgoPersonId,
+      genealogyFamilies,
+      genealogyFamilyId,
+      genealogyShowNonKin,
+      openGenealogy,
+      toggleGenealogy,
+      showGenealogyPrompt,
+      dismissGenealogyPrompt,
       focusRequest,
       sideTab,
       refitToken,

@@ -10,7 +10,13 @@ import type {
   GraphNode,
   RelationTypeMeta,
 } from '../api'
-import type { FocusRequest, LayoutMode, PngExportInfo } from '../components/GraphView'
+import type {
+  FocusRequest,
+  GenealogyFamilySummary,
+  GenealogySelection,
+  LayoutMode,
+  PngExportInfo,
+} from '../components/GraphView'
 import type { LedgerEntry } from '../hooks/useLedger'
 import type { PersonHit } from '../components/PersonSearch'
 import type { AnalysisUi, ChapterFocusState, SideTab } from '../types'
@@ -54,6 +60,14 @@ export type AppStateValue = {
   setSelectedNode: (n: GraphNode | null) => void
   egoPersonId: string | null
   setEgoPersonId: (id: string | null) => void
+  genealogyFamilies: GenealogyFamilySummary[]
+  genealogyFamilyId: GenealogySelection | null
+  genealogyShowNonKin: boolean
+  setGenealogyShowNonKin: (show: boolean) => void
+  openGenealogy: (familyId?: GenealogySelection | null, focusPersonId?: string) => void
+  toggleGenealogy: () => void
+  showGenealogyPrompt: boolean
+  dismissGenealogyPrompt: () => void
   focusRequest: FocusRequest | null
 
   sideTab: SideTab

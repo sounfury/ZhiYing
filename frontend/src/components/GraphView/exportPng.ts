@@ -12,12 +12,11 @@
  */
 import type { GraphFaction } from '../../api'
 import { factionSlot } from '../../factions'
-import { edgeDirection } from '../../relationDirection'
 import { EDGE_LABEL_FONT, nameFontSize, pathPoint } from './geometry'
 import { placeLabels } from './labels'
 import { graphLabel } from '../personUtils'
-import { computeFocus, type Palette, type StyleCtx } from './style'
-import type { Hardness, Scene, SceneNode } from './types'
+import { computeFocus, GENEALOGY_LINE, sceneArrows, type Palette, type StyleCtx } from './style'
+import type { GenealogyEdgeKind, Hardness, Scene, SceneNode } from './types'
 
 export type PngMeta = {
   bookTitle: string
@@ -103,8 +102,21 @@ function edgeLabelPositions(scene: Scene, p: Palette): Map<string, Pt> {
 }
 
 type LegendItem =
-  | { kind: 'line'; hardness: Hardness; label: string; width?: number }
+  | { kind: 'line'; color: string; width: number; dash: number[]; label: string }
   | { kind: 'dot'; color: string; label: string }
+
+const GENEALOGY_LEGEND_ITEMS: { kinds: GenealogyEdgeKind[]; sample: GenealogyEdgeKind; label: string }[] = [
+  { kinds: ['birth'], sample: 'birth', label: '生亲' },
+  { kinds: ['spouse'], sample: 'spouse', label: '夫妻' },
+  { kinds: ['adoptive'], sample: 'adoptive', label: '养亲' },
+  { kinds: ['step'], sample: 'step', label: '继亲' },
+  { kinds: ['ex_spouse'], sample: 'ex_spouse', label: '前任' },
+  { kinds: ['engaged'], sample: 'engaged', label: '婚约' },
+  { kinds: ['cross_spouse'], sample: 'cross_spouse', label: '跨代配偶' },
+  { kinds: ['sibling', 'indirect'], sample: 'indirect', label: '手足 / 间接亲属' },
+  { kinds: ['in_law'], sample: 'in_law', label: '姻亲' },
+  { kinds: ['non_kin'], sample: 'non_kin', label: '非血缘关系' },
+]
 
 /**
  * 画出完整关系图并编码为 PNG。
@@ -158,6 +170,8 @@ export async function renderGraphPng(
   for (const b of nodeBox.values()) grow(bounds, b.x0, b.y0, b.x1, b.y1)
   for (const r of comboRects.values()) grow(bounds, r.x0, r.y0, r.x1, r.y1)
   for (const r of scene.rings) grow(bounds, -r.r, -r.r - 8, r.r, r.r)
+  for (const l of scene.lanes ?? []) grow(bounds, l.x0, l.y - l.height / 2, l.x1, l.y + l.height / 2)
+  for (const u of scene.unions ?? []) grow(bounds, u.x - 6, u.y - 6, u.x + 6, u.y + 6)
   for (const e of scene.edges) if (!e.spoke) for (const pt of e.path) grow(bounds, pt.x, pt.y, pt.x, pt.y)
   const labelAt = edgeLabelPositions(scene, p)
   measure.font = font(600, EDGE_LABEL_FONT, p.sans)
@@ -184,12 +198,23 @@ export async function renderGraphPng(
 
   const legendSize = 14 * u
   const rowH = legendSize * 2
-  const items: LegendItem[] = [
-    { kind: 'line', hardness: 'hard', label: '强关系' },
-    { kind: 'line', hardness: 'medium', label: '中关系' },
-    { kind: 'line', hardness: 'soft', label: '弱关系' },
-  ]
-  if (scene.focusSingle) items.push({ kind: 'line', hardness: 'hard', label: '本章出现', width: 3.8 })
+  const items: LegendItem[] = []
+  if (scene.genealogy) {
+    const used = new Set(scene.genealogy.usedKinds)
+    for (const def of GENEALOGY_LEGEND_ITEMS) {
+      if (!def.kinds.some((k) => used.has(k))) continue
+      const g = GENEALOGY_LINE[def.sample]
+      items.push({ kind: 'line', color: p[g.colorKey], width: g.width, dash: g.dash ?? [], label: def.label })
+    }
+    if (scene.focusSingle) items.push({ kind: 'line', color: p.hard, width: 3.8, dash: [], label: '本章出现' })
+  } else {
+    items.push(
+      { kind: 'line', color: p.hard, width: LINE.hard.width, dash: LINE.hard.dash, label: '强关系' },
+      { kind: 'line', color: p.medium, width: LINE.medium.width, dash: LINE.medium.dash, label: '中关系' },
+      { kind: 'line', color: p.soft, width: LINE.soft.width, dash: LINE.soft.dash, label: '弱关系' },
+    )
+    if (scene.focusSingle) items.push({ kind: 'line', color: p.hard, width: 3.8, dash: [], label: '本章出现' })
+  }
   for (const f of meta.factions) {
     items.push({ kind: 'dot', color: p.faction[factionSlot(f)], label: f.name })
   }
@@ -213,7 +238,11 @@ export async function renderGraphPng(
     placedItems.push({ it, x: cx, row })
     cx += w + gap
   })
-  const hint = meta.affinity ? '离中心越近，与中心人物的关系越硬（与中心人物的连线略去）' : ''
+  const hint = meta.affinity
+    ? '离中心越近，与中心人物的关系越硬（与中心人物的连线略去）'
+    : scene.genealogy
+      ? '自上而下为相对辈分，节点颜色代表人物所属势力'
+      : ''
   const legendH = 14 * u + (row + 1) * rowH + (hint ? rowH * 0.9 : 0)
   const footSize = 13 * u
   const footerH = 14 * u + footSize * 1.6 + pad * 0.8
@@ -237,7 +266,8 @@ export async function renderGraphPng(
   // ── 4. 页眉 ──
   ctx.textBaseline = 'top'
   ctx.textAlign = 'left'
-  const title = fitText(ctx, `《${meta.bookTitle}》人物关系图`, innerW, 700, titleSize, p.serif)
+  const heading = scene.genealogy ? `《${meta.bookTitle}》族谱` : `《${meta.bookTitle}》人物关系图`
+  const title = fitText(ctx, heading, innerW, 700, titleSize, p.serif)
   ctx.font = font(700, title.size, p.serif)
   ctx.fillStyle = p.ink
   ctx.fillText(title.text, pad, pad)
@@ -269,10 +299,9 @@ export async function renderGraphPng(
     const x0 = pad + x
     let tx: number
     if (it.kind === 'line') {
-      const line = LINE[it.hardness]
-      ctx.strokeStyle = p[it.hardness]
-      ctx.lineWidth = (it.width ?? line.width) * u
-      ctx.setLineDash(line.dash.map((d) => d * u))
+      ctx.strokeStyle = it.color
+      ctx.lineWidth = it.width * u
+      ctx.setLineDash(it.dash.map((d) => d * u))
       ctx.lineCap = 'round'
       ctx.beginPath()
       ctx.moveTo(x0 + 2 * u, y)
@@ -328,6 +357,29 @@ function drawGraph(
   labelAt: Map<string, Pt>,
   p: Palette,
 ) {
+  // 族谱相对世代泳道：淡交替底带 + 虚线分隔线 + 左侧「第 k 代」标尺
+  for (const l of scene.lanes ?? []) {
+    const w = l.x1 - l.x0
+    const y0 = l.y - l.height / 2
+    if (l.gen % 2 === 1) {
+      ctx.fillStyle = p.ink
+      ctx.globalAlpha = 0.025
+      ctx.fillRect(l.x0, y0, w, l.height)
+    }
+    ctx.globalAlpha = 0.16
+    ctx.strokeStyle = p.muted
+    ctx.lineWidth = 1
+    ctx.setLineDash([4, 6])
+    ctx.strokeRect(l.x0, y0, w, l.height)
+    ctx.setLineDash([])
+    ctx.globalAlpha = 0.9
+    ctx.font = font(600, 12, p.sans)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    haloText(ctx, l.label, l.x0 + 44, l.y, p.muted, p.canvas)
+  }
+  ctx.globalAlpha = 1
+
   // 亲疏档位环：淡虚线圆，档名压在正上方
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
@@ -384,27 +436,42 @@ function drawGraph(
   ctx.lineCap = 'round'
   for (const e of edges) {
     if (e.path.length < 2) continue
-    const line = LINE[e.hardness]
+    const gk = e.genealogyKind ? GENEALOGY_LINE[e.genealogyKind] : null
+    const line = gk ? { width: gk.width, dash: gk.dash ?? [] } : LINE[e.hardness]
+    const stroke = gk ? p[gk.colorKey] : p[e.hardness]
     const now = scene.focusSingle && e.inFocus
-    ctx.globalAlpha = scene.focusSingle && !e.inFocus ? 0.3 : 1
-    ctx.strokeStyle = p[e.hardness]
-    ctx.lineWidth = line.width + (now ? 1.6 : 0)
+    ctx.globalAlpha = scene.focusSingle && !e.inFocus ? 0.3 : (gk?.baseOpacity ?? 1)
+    ctx.strokeStyle = stroke
+    ctx.lineWidth = line.width + (now ? 1.5 : 0)
     ctx.setLineDash(line.dash)
     ctx.beginPath()
     ctx.moveTo(e.path[0].x, e.path[0].y)
     for (const pt of e.path.slice(1)) ctx.lineTo(pt.x, pt.y)
     ctx.stroke()
-    // 有向关系的箭头，与画布一致：path 从 source（person_a 端）画到 target
-    const { startArrow, endArrow } = edgeDirection(e.edge)
+    // 有向关系的箭头，与画布一致
+    const { startArrow, endArrow } = sceneArrows(e)
     if (startArrow || endArrow) {
       ctx.setLineDash([])
-      ctx.fillStyle = p[e.hardness]
+      ctx.fillStyle = stroke
       if (endArrow) arrowHead(ctx, e.path, false)
       if (startArrow) arrowHead(ctx, e.path, true)
     }
   }
   ctx.setLineDash([])
   ctx.globalAlpha = 1
+
+  // 族谱虚拟结合节点
+  for (const u of scene.unions ?? []) {
+    const r = u.kind === 'single' ? 3.5 : 4.5
+    const solid = u.kind === 'spouse'
+    ctx.beginPath()
+    ctx.arc(u.x, u.y, r, 0, Math.PI * 2)
+    ctx.fillStyle = solid ? p.hard : p.canvas
+    ctx.fill()
+    ctx.strokeStyle = solid ? p.canvas : p.medium
+    ctx.lineWidth = 2
+    ctx.stroke()
+  }
 
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'

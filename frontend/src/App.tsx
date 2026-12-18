@@ -63,8 +63,8 @@ function AppLayout() {
     return () => window.clearTimeout(t)
   }, [msg, error, clearBanner])
 
-  // Esc：先退出中心视图，再取消选中（输入框里的 Esc 留给输入框自己）
-  const { egoPersonId, setEgoPersonId, setSelectedNode, setSelectedEdge } = s
+  // Esc：先退出中心视图 / 族谱专视，再取消选中（输入框里的 Esc 留给输入框自己）
+  const { egoPersonId, setEgoPersonId, genealogyFamilyId, openGenealogy, setSelectedNode, setSelectedEdge } = s
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || shelfOpen) return
@@ -72,6 +72,8 @@ function AppLayout() {
       if (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return
       if (egoPersonId) {
         setEgoPersonId(null)
+      } else if (genealogyFamilyId) {
+        openGenealogy(null)
       } else {
         setSelectedNode(null)
         setSelectedEdge(null)
@@ -79,7 +81,7 @@ function AppLayout() {
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [shelfOpen, egoPersonId, setEgoPersonId, setSelectedNode, setSelectedEdge])
+  }, [shelfOpen, egoPersonId, setEgoPersonId, genealogyFamilyId, openGenealogy, setSelectedNode, setSelectedEdge])
 
   return (
     <div className="app">
@@ -104,7 +106,7 @@ function AppLayout() {
         <section className="stage" aria-label="人物关系图">
           {!hasBook ? (
             <EmptyState books={s.books} publicOnly={s.publicOnly} onLogin={onLogin} onSelectBook={s.handleBookChange} onUpload={s.onUpload} />
-          ) : s.graph && s.graph.nodes.length > 0 ? (
+          ) : s.graph && (s.graph.nodes.length > 0 || s.genealogyFamilyId) ? (
             <GraphView
               ref={graphRef}
               data={s.graph}
@@ -115,6 +117,13 @@ function AppLayout() {
               selectedPersonId={s.selectedNode?.person_id ?? null}
               selectedEdge={s.selectedEdge}
               egoPersonId={s.egoPersonId}
+              genealogyFamilyId={s.genealogyFamilyId}
+              genealogyShowNonKin={s.genealogyShowNonKin}
+              genealogyFamilies={s.genealogyFamilies}
+              showGenealogyPrompt={s.showGenealogyPrompt}
+              onDismissGenealogyPrompt={s.dismissGenealogyPrompt}
+              onSelectGenealogyFamily={(fid) => s.openGenealogy(fid)}
+              onToggleGenealogyNonKin={s.setGenealogyShowNonKin}
               refitToken={s.refitToken}
               scopeLabel={s.scopeLabel}
               loading={s.graphLoading}
@@ -162,6 +171,9 @@ function AppLayout() {
               onChapterFocusChange={s.setChapterFocus}
               layoutMode={s.layoutMode}
               onLayoutModeChange={s.setLayoutMode}
+              genealogyFamilies={s.genealogyFamilies}
+              genealogyActive={Boolean(s.genealogyFamilyId)}
+              onToggleGenealogy={s.toggleGenealogy}
               factions={s.graph?.factions ?? []}
               selectedFactions={s.selectedFactions}
               onSelectedFactionsChange={s.setSelectedFactions}
@@ -178,7 +190,7 @@ function AppLayout() {
               onZoom={requestZoom}
               onExportPng={exportPng}
               exportingPng={s.exportingPng}
-              hasGraph={!!s.graph?.nodes.length}
+              hasGraph={!!s.graph?.nodes.length && (!s.genealogyFamilyId || s.genealogyFamilies.length > 0)}
               chapterPeopleCount={s.graph?.chapter_focus?.mode === 'single' ? s.graph.nodes.length : undefined}
             />
           )}
@@ -214,9 +226,12 @@ function AppLayout() {
                 selectedNode={s.selectedNode}
                 selectedEdge={s.selectedEdge}
                 egoPersonId={s.egoPersonId}
+                genealogyFamilies={s.genealogyFamilies}
+                genealogyFamilyId={s.genealogyFamilyId}
                 focusLedger={s.focusLedger}
                 focusLedgerLoading={s.focusLedgerLoading}
                 onSetEgo={s.setEgoPersonId}
+                onOpenGenealogy={(fid, pid) => s.openGenealogy(fid, pid)}
                 onFocusPerson={s.onFocusCastPerson}
                 onJumpChapter={(chapter) => s.setChapterFocus({ mode: 'single', from: chapter, to: chapter })}
                 onSelectEdge={(edge) => {

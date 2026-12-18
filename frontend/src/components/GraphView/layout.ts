@@ -20,6 +20,7 @@ import {
   type RectBox,
 } from '../../graphLayout'
 import { refinePlacement, type PlacementNode } from '../../graphPlacement'
+import { tryLayoutBlockAsGenealogy } from './genealogy'
 import { routeEdges } from './routing'
 import { nameFontSize, textWidth } from './geometry'
 import { graphLabel } from '../personUtils'
@@ -149,6 +150,7 @@ export function placeByFaction(
   factions: GraphFaction[],
   centerId: string | null,
   egoId: string | null = null,
+  twins?: ReadonlyMap<string, string>,
 ): Placed {
   const nodeById = new Map(slice.nodes.map((n) => [n.person_id, n]))
   const edgesByPair = new Map<string, Hardness>()
@@ -296,20 +298,24 @@ export function placeByFaction(
     }
   }
 
-  // 5. 块内根据全部成员关系换座、松弛；核心固定，预留节点与姓名足迹。
+  // 5. 块内排座：主体为中小型家族的势力块自动按世代排布（PRD §5.7.7 A），其余按关系换座、松弛。
   const refined = new Map<string, Map<string, Point>>()
   const bounds = new Map<string, { x: number; y: number; w: number; h: number }>()
   for (const b of blocks) {
     const hub = layoutOf.get(b.id)!.hub
     const origin = pos.get(hub)!
     const members = b.ids.map((id) => nodeById.get(id)!)
-    const local = refinePlacement({
-      positions: new Map(b.ids.map((id) => { const p = pos.get(id)!; return [id, { x: p.x - origin.x, y: p.y - origin.y }] })),
-      nodes: members.map((n) => placementNode(n, egoId)),
-      edges: slice.edges,
-      groups: new Map(b.ids.map((id) => [id, b.id])),
-      fixedCenter: hub,
-    })
+    const familyLocal =
+      b.id !== UNASSIGNED_FACTION_ID ? tryLayoutBlockAsGenealogy(b.ids, slice.edges, nodeById, twins) : null
+    const local =
+      familyLocal ??
+      refinePlacement({
+        positions: new Map(b.ids.map((id) => { const p = pos.get(id)!; return [id, { x: p.x - origin.x, y: p.y - origin.y }] })),
+        nodes: members.map((n) => placementNode(n, egoId)),
+        edges: slice.edges,
+        groups: new Map(b.ids.map((id) => [id, b.id])),
+        fixedCenter: hub,
+      })
     refined.set(b.id, local)
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity
     for (const n of members) {
@@ -584,7 +590,7 @@ export function buildScene(opts: {
   // 分身只在势力分区里有意义；亲疏扇区没有势力块，每人只画一次
   const cast = useFactionLayout || !centerId ? castWithTwins(slice, factions, egoId) : null
   const placed: Placed & { rings?: SceneRing[] } = cast
-    ? placeByFaction(cast.slice, cast.factions, centerId, egoId)
+    ? placeByFaction(cast.slice, cast.factions, centerId, egoId, cast.personOf)
     : placeByAffinity(slice, factions, centerId!, egoId)
   const personById = new Map(slice.nodes.map((n) => [n.person_id, n]))
 

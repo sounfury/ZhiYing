@@ -23,6 +23,7 @@ import { edgeDirection } from '../relationDirection'
 import { GENDER_LABEL, IMPORTANCE_LABEL, formatTokens, shortTitle } from '../labels'
 import { Avatar, ChangeBadge, HardnessSymbol, PersonRow } from './PersonParts'
 import { FeedbackButton } from '../feedback/FeedbackButton'
+import { familyOfPerson, type GenealogyFamilySummary, type GenealogySelection } from './GraphView'
 import {
   HARDNESS_LABEL,
   HARDNESS_ORDER,
@@ -44,10 +45,13 @@ interface DetailPanelProps {
   selectedNode: GraphNode | null
   selectedEdge: GraphEdge | null
   egoPersonId: string | null
+  genealogyFamilies?: GenealogyFamilySummary[]
+  genealogyFamilyId?: GenealogySelection | null
   /** 单章聚焦时的本章结果（列本章与此人相关的事件 / 关系依据） */
   focusLedger: ChapterLedger | null
   focusLedgerLoading: boolean
   onSetEgo: (personId: string | null) => void
+  onOpenGenealogy?: (familyId: GenealogySelection | null, focusPersonId?: string) => void
   /** 选中并在图上聚焦某人 */
   onFocusPerson: (personId: string) => void
   /** 切到单章模式的某章 */
@@ -246,9 +250,12 @@ function PersonCard({
   chapters,
   chapterLabel,
   egoPersonId,
+  genealogyFamilies = [],
+  genealogyFamilyId = null,
   focusLedger,
   focusLedgerLoading,
   onSetEgo,
+  onOpenGenealogy,
   onFocusPerson,
   onJumpChapter,
   onSelectEdge,
@@ -289,6 +296,14 @@ function PersonCard({
   const chips: { text: string; key?: boolean }[] = []
   if (IMPORTANCE_LABEL[node.importance]) chips.push({ text: IMPORTANCE_LABEL[node.importance], key: true })
   if (node.gender === 'male' || node.gender === 'female') chips.push({ text: GENDER_LABEL[node.gender] })
+
+  const personFamily = useMemo(
+    () => familyOfPerson(genealogyFamilies, node.person_id),
+    [genealogyFamilies, node.person_id],
+  )
+  const inPersonGenealogy = Boolean(
+    personFamily && (genealogyFamilyId === 'all' || genealogyFamilyId === personFamily.id),
+  )
 
   return (
     <div className="detail-panel">
@@ -347,7 +362,7 @@ function PersonCard({
           onJump={onJumpChapter}
         />
 
-        <section className="sec">
+        <section className="sec person-actions">
           {egoPersonId === node.person_id ? (
             <button type="button" className="btn wide" onClick={() => onSetEgo(null)}>
               回到全图 <kbd>Esc</kbd>
@@ -356,6 +371,22 @@ function PersonCard({
             <button type="button" className="btn wide" onClick={() => onSetEgo(node.person_id)}>
               以{short}为中心查看 <kbd>双击</kbd>
             </button>
+          )}
+          {personFamily && onOpenGenealogy && (
+            inPersonGenealogy ? (
+              <button type="button" className="btn wide" onClick={() => onOpenGenealogy(null)}>
+                返回关系全景 <kbd>Esc</kbd>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn wide"
+                title={`进入「${personFamily.name}」族谱（${personFamily.generationCount} 代 · ${personFamily.memberIds.length} 人）`}
+                onClick={() => onOpenGenealogy(personFamily.id, node.person_id)}
+              >
+                查看所在族谱（{personFamily.generationCount} 代）
+              </button>
+            )
           )}
         </section>
       </div>

@@ -8,7 +8,14 @@ const { placeLabels } = require('../src/components/GraphView/labels.ts')
 const { computeFocus, edgeStyle, nodeStyle } = require('../src/components/GraphView/style.ts')
 const { boxAt, overlaps, pathHitsBox, pathPoint, sharedLength } = require('../src/components/GraphView/geometry.ts')
 const { buildScene } = require('../src/components/GraphView/layout.ts')
+const {
+  buildGenealogyScene,
+  extractFamilies,
+  rerouteGenealogyScene,
+  tryLayoutBlockAsGenealogy,
+} = require('../src/components/GraphView/genealogy.ts')
 const { toChapterLedger } = require('../src/ledgerAdapter.ts')
+const { bookLink, readBookLink } = require('../src/bookLinks.ts')
 const { Path } = require('@antv/g')
 
 const scene = (nodes, edges) => {
@@ -264,4 +271,278 @@ test('双向关系边各自独立淡化，且包含有效标签的边不被其�
   })
   const mFocus = computeFocus(mixed, ctx), mLabels = placeLabels(mixed, ctx, mFocus)
   assert.equal(edgeStyle(mixed.edges[0], mixed, ctx, mFocus, mLabels).opacity, 1)
+})
+
+function kinEdge(a, b, specs) {
+  return {
+    person_a: a,
+    person_b: b,
+    tags: specs.map((s, i) => ({
+      key: `${s.predicate}:${i}`,
+      predicate: s.predicate,
+      label: s.label ?? s.predicate,
+      category: s.hardness === 'soft' ? '软关系' : s.hardness === 'medium' ? '中关系' : '硬关系',
+      hardness: s.hardness ?? 'hard',
+      definition: s.predicate,
+      directed: Boolean(s.directed),
+      subject_role: s.subject_role ?? '',
+      object_role: s.object_role ?? '',
+      relation_ids: [`r:${a}:${b}:${i}`],
+      chapter_ids: s.chapters ?? [1],
+      evidences: [],
+      display_score: s.score ?? 30,
+      source_person_id: s.source ?? a,
+    })),
+  }
+}
+
+function kinPerson(id, name, opts = {}) {
+  return {
+    ...node(id, 0, 0, name, opts.importance ?? 'supporting').node,
+    gender: opts.gender ?? 'unknown',
+    primary_faction_id: opts.primary ?? null,
+    faction_ids: opts.factions ?? (opts.primary ? [opts.primary] : []),
+  }
+}
+
+test('无成型家族（不足4人或无跨代）时返回空家族列表', () => {
+  const nodes = [
+    kinPerson('a', '甲'),
+    kinPerson('b', '乙'),
+    kinPerson('c', '丙'),
+    kinPerson('d', '丁'),
+    kinPerson('e', '戊'),
+    kinPerson('f', '己'),
+  ]
+  const edges = [
+    // 4人仅同代手足（无跨代边）
+    kinEdge('a', 'b', [{ predicate: 'sibling_of', label: '兄弟姐妹' }]),
+    kinEdge('b', 'c', [{ predicate: 'sibling_of', label: '兄弟姐妹' }]),
+    kinEdge('c', 'd', [{ predicate: 'sibling_of', label: '兄弟姐妹' }]),
+    // 只有2人的父子（不足4人）
+    kinEdge('e', 'f', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'e' }]),
+  ]
+  const families = extractFamilies({ book_id: 'b', revision_id: 'r', chapter_range: [1], total_chapters: 1, nodes, edges, factions: [], filtered_count: 0 })
+  assert.equal(families.length, 0)
+})
+
+test('卡拉马佐夫模型：多任婚姻、私生子、长幼排序、非血缘开关与势力块内自动族谱排布', () => {
+  const nodes = [
+    kinPerson('fedor', '老费奥多尔', { importance: 'main', gender: 'male', primary: 'kara', factions: ['kara'] }),
+    kinPerson('adelaida', '阿黛拉伊达', { gender: 'female', primary: 'kara', factions: ['kara'] }),
+    kinPerson('sofia', '索菲娅', { gender: 'female', primary: 'kara', factions: ['kara'] }),
+    kinPerson('dmitri', '德米特里', { importance: 'main', gender: 'male', primary: 'kara', factions: ['kara'] }),
+    kinPerson('ivan', '伊万', { importance: 'main', gender: 'male', primary: 'kara', factions: ['kara'] }),
+    kinPerson('alyosha', '阿辽沙', { importance: 'main', gender: 'male', primary: 'kara', factions: ['kara', 'abbey'] }),
+    kinPerson('smerd', '斯梅尔佳科夫', { gender: 'male', primary: 'kara', factions: ['kara'] }),
+    kinPerson('grigory', '格里戈里', { gender: 'male', primary: 'kara', factions: ['kara'] }),
+    kinPerson('zosima', '佐西马长老', { importance: 'main', gender: 'male', primary: 'abbey', factions: ['abbey'] }),
+  ]
+  const edges = [
+    kinEdge('fedor', 'adelaida', [{ predicate: 'ex_spouse_of', label: '前任', hardness: 'medium', chapters: [1] }]),
+    kinEdge('fedor', 'sofia', [{ predicate: 'spouse_of', label: '夫妻', chapters: [2] }]),
+    kinEdge('fedor', 'dmitri', [
+      { predicate: 'parent_of', label: '亲子', directed: true, source: 'fedor' },
+      { predicate: 'rival_of', label: '情敌', hardness: 'medium' },
+    ]),
+    kinEdge('adelaida', 'dmitri', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'adelaida' }]),
+    kinEdge('fedor', 'ivan', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'fedor' }]),
+    kinEdge('sofia', 'ivan', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'sofia' }]),
+    kinEdge('fedor', 'alyosha', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'fedor' }]),
+    kinEdge('sofia', 'alyosha', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'sofia' }]),
+    kinEdge('fedor', 'smerd', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'fedor' }]),
+    kinEdge('dmitri', 'ivan', [{ predicate: 'elder_sibling_of', label: '手足（长幼）', directed: true, source: 'dmitri' }]),
+    kinEdge('ivan', 'alyosha', [{ predicate: 'elder_sibling_of', label: '手足（长幼）', directed: true, source: 'ivan' }]),
+    kinEdge('fedor', 'grigory', [{ predicate: 'master_of', label: '主仆', hardness: 'medium', directed: true, source: 'fedor' }]),
+    kinEdge('grigory', 'smerd', [{ predicate: 'friend_of', label: '朋友', hardness: 'soft' }]),
+    kinEdge('zosima', 'alyosha', [{ predicate: 'mentor_of', label: '师徒', directed: true, source: 'zosima' }]),
+  ]
+  const factions = [
+    { faction_id: 'kara', name: '卡拉马佐夫家', kind: 'family', order: 0, member_ids: ['fedor', 'adelaida', 'sofia', 'dmitri', 'ivan', 'alyosha', 'smerd', 'grigory'], all_member_ids: ['fedor', 'adelaida', 'sofia', 'dmitri', 'ivan', 'alyosha', 'smerd', 'grigory'], inferred: false, needs_review: [] },
+    { faction_id: 'abbey', name: '修道院', kind: 'org', order: 1, member_ids: ['zosima'], all_member_ids: ['zosima', 'alyosha'], inferred: false, needs_review: [] },
+  ]
+  const data = { book_id: 'kara', revision_id: 'r1', chapter_range: [1, 2], total_chapters: 2, nodes, edges, factions, filtered_count: 0 }
+
+  const families = extractFamilies(data)
+  assert.equal(families.length, 1)
+  assert.equal(families[0].name, '卡拉马佐夫家')
+  assert.equal(families[0].generationCount, 2)
+  assert.equal(families[0].generationOf.fedor, 0)
+  assert.equal(families[0].generationOf.adelaida, 0)
+  assert.equal(families[0].generationOf.sofia, 0)
+  assert.equal(families[0].generationOf.dmitri, 1)
+  assert.equal(families[0].generationOf.ivan, 1)
+  assert.equal(families[0].generationOf.alyosha, 1)
+  assert.equal(families[0].generationOf.smerd, 1)
+  assert.ok(!families[0].memberIds.includes('grigory'))
+
+  // 族谱专视：默认不含非血缘边；长幼有序（德米特里 < 伊万 < 阿辽沙）
+  const scClean = buildGenealogyScene({ data, selection: families[0].id, showNonKin: false, focusSingle: false })
+  assert.ok(scClean && scClean.genealogy)
+  assert.equal(scClean.lanes.length, 2)
+  assert.ok(scClean.unions.length >= 2)
+  assert.ok(!scClean.edges.some((e) => e.genealogyKind === 'non_kin'))
+  const xOf = (id) => scClean.nodes.find((n) => n.id === id).x
+  assert.ok(xOf('ivan') < xOf('alyosha'), '同母兄弟应按长幼左长右幼排列')
+
+  // 开启叠加非血缘：显示老费奥多尔与德米特里的情敌中关系，但不混入软关系
+  const scNonKin = buildGenealogyScene({ data, selection: families[0].id, showNonKin: true, focusSingle: false })
+  assert.ok(scNonKin.edges.some((e) => e.genealogyKind === 'non_kin'))
+
+  // Phase 2：势力分区块内自动族谱整形，父辈在子辈上方、非血缘仆人在最下方，且阿辽沙在修道院仍正常生成分身
+  const nodeMap = new Map(nodes.map((n) => [n.person_id, n]))
+  const blockPos = tryLayoutBlockAsGenealogy(factions[0].member_ids, edges, nodeMap)
+  assert.ok(blockPos)
+  assert.ok(blockPos.get('fedor').y < blockPos.get('ivan').y)
+  assert.ok(blockPos.get('ivan').y < blockPos.get('grigory').y)
+
+  const fullScene = buildScene({ slice: { nodes, edges }, factions, centerId: 'alyosha', egoId: null, useFactionLayout: true, focusSingle: false })
+  assert.ok(fullScene.nodes.some((n) => n.id === 'alyosha@abbey' && n.ghost))
+  const fy = fullScene.nodes.find((n) => n.id === 'fedor').y
+  const iy = fullScene.nodes.find((n) => n.id === 'ivan').y
+  const gy = fullScene.nodes.find((n) => n.id === 'grigory').y
+  assert.ok(fy < iy && iy < gy, '主图势力块内应保持世代由上到下且仆人居底带')
+})
+
+test('百年孤独模型：跨代姑侄通婚不破坏血缘辈分、异常亲子回边防死循环与直系先祖后代高亮', () => {
+  const nodes = [
+    kinPerson('g0m', '初代何塞', { importance: 'main', gender: 'male' }),
+    kinPerson('g0f', '乌尔苏拉', { importance: 'main', gender: 'female' }),
+    kinPerson('g1a', '二代长子', { gender: 'male' }),
+    kinPerson('g1b', '二代长女', { gender: 'female' }),
+    kinPerson('g2a', '三代外甥', { gender: 'male' }),
+    kinPerson('g3a', '四代长猪尾儿', { gender: 'male' }),
+  ]
+  const edges = [
+    kinEdge('g0m', 'g0f', [{ predicate: 'spouse_of', label: '夫妻' }]),
+    kinEdge('g0m', 'g1a', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'g0m' }]),
+    kinEdge('g0f', 'g1a', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'g0f' }]),
+    kinEdge('g0m', 'g1b', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'g0m' }]),
+    kinEdge('g0f', 'g1b', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'g0f' }]),
+    kinEdge('g1a', 'g2a', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'g1a' }]),
+    // 姑侄跨代通婚并生子
+    kinEdge('g1b', 'g2a', [
+      { predicate: 'paternal_uncle_aunt_of', label: '叔侄（父系）', directed: true, source: 'g1b' },
+      { predicate: 'spouse_of', label: '夫妻' },
+    ]),
+    kinEdge('g1b', 'g3a', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'g1b' }]),
+    kinEdge('g2a', 'g3a', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'g2a' }]),
+    // 故意注入一条低分方向写反的亲子回边，测试环防御
+    kinEdge('g3a', 'g0m', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'g3a', score: 1 }]),
+  ]
+  const data = { book_id: 'solitude', revision_id: 'r1', chapter_range: [1], total_chapters: 1, nodes, edges, factions: [], filtered_count: 0 }
+  const families = extractFamilies(data)
+  assert.equal(families.length, 1)
+  const f = families[0]
+  assert.equal(f.generationCount, 4)
+  assert.equal(f.generationOf.g0m, 0)
+  assert.equal(f.generationOf.g1b, 1)
+  assert.equal(f.generationOf.g2a, 2)
+  assert.equal(f.generationOf.g3a, 3)
+
+  const sc = buildGenealogyScene({ data, selection: f.id, showNonKin: false, focusSingle: false })
+  assert.ok(sc.edges.some((e) => e.genealogyKind === 'cross_spouse'), '跨代婚姻应标记为 cross_spouse')
+
+  // 点选 g2a：高亮其直系先祖（g1a, g0m, g0f）、直系后代（g3a）及配偶（g1b）
+  const focus = computeFocus(sc, context({ selectedNode: 'g2a' }))
+  assert.equal(focus.dimming, true)
+  for (const id of ['g0m', 'g0f', 'g1a', 'g1b', 'g2a', 'g3a']) {
+    assert.ok(focus.nodes.has(id), `直系与配偶应高亮: ${id}`)
+  }
+})
+
+test('红楼梦模型：跨势力通婚、缺中间人间接祖孙桥接、拖拽重路由与链接往返', () => {
+  const nodes = [
+    kinPerson('jiamu', '贾母', { importance: 'main', gender: 'female', primary: 'jia', factions: ['jia'] }),
+    kinPerson('jiazheng', '贾政', { gender: 'male', primary: 'jia', factions: ['jia'] }),
+    kinPerson('wang', '王夫人', { gender: 'female', primary: 'jia', factions: ['jia'] }),
+    kinPerson('baoyu', '贾宝玉', { importance: 'main', gender: 'male', primary: 'jia', factions: ['jia'] }),
+    kinPerson('xueyima', '薛姨妈', { gender: 'female', primary: 'xue', factions: ['xue'] }),
+    kinPerson('baochai', '薛宝钗', { importance: 'main', gender: 'female', primary: 'xue', factions: ['xue'] }),
+    kinPerson('daiyu', '林黛玉', { importance: 'main', gender: 'female', primary: 'lin', factions: ['lin'] }),
+  ]
+  const edges = [
+    kinEdge('jiamu', 'jiazheng', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'jiamu' }]),
+    kinEdge('jiazheng', 'wang', [{ predicate: 'spouse_of', label: '夫妻' }]),
+    kinEdge('jiazheng', 'baoyu', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'jiazheng' }]),
+    kinEdge('wang', 'baoyu', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'wang' }]),
+    // 跨王/薛势力姐妹
+    kinEdge('wang', 'xueyima', [{ predicate: 'sibling_of', label: '兄弟姐妹' }]),
+    kinEdge('xueyima', 'baochai', [{ predicate: 'parent_of', label: '亲子', directed: true, source: 'xueyima' }]),
+    // 林黛玉缺少中间母亲贾敏，仅靠母系祖孙连到贾母
+    kinEdge('jiamu', 'daiyu', [{ predicate: 'maternal_grandparent_of', label: '祖孙（母系）', directed: true, source: 'jiamu' }]),
+  ]
+  const factions = [
+    { faction_id: 'jia', name: '贾府', kind: 'family', order: 0, member_ids: ['jiamu', 'jiazheng', 'wang', 'baoyu'], all_member_ids: ['jiamu', 'jiazheng', 'wang', 'baoyu'], inferred: false, needs_review: [] },
+    { faction_id: 'xue', name: '薛家', kind: 'family', order: 1, member_ids: ['xueyima', 'baochai'], all_member_ids: ['xueyima', 'baochai'], inferred: false, needs_review: [] },
+    { faction_id: 'lin', name: '林家', kind: 'family', order: 2, member_ids: ['daiyu'], all_member_ids: ['daiyu'], inferred: false, needs_review: [] },
+  ]
+  const data = { book_id: 'hlm', revision_id: 'r1', chapter_range: [1], total_chapters: 1, nodes, edges, factions, filtered_count: 0 }
+  const families = extractFamilies(data)
+  assert.equal(families.length, 1)
+  assert.equal(families[0].memberIds.length, 7)
+  assert.equal(families[0].generationCount, 3)
+  assert.equal(families[0].generationOf.jiamu, 0)
+  assert.equal(families[0].generationOf.wang, 1)
+  assert.equal(families[0].generationOf.xueyima, 1)
+  assert.equal(families[0].generationOf.baoyu, 2)
+  assert.equal(families[0].generationOf.baochai, 2)
+  assert.equal(families[0].generationOf.daiyu, 2)
+
+  const sc = buildGenealogyScene({ data, selection: families[0].id, showNonKin: false, focusSingle: false })
+  assert.ok(sc.edges.some((e) => e.genealogyKind === 'indirect' && (e.target === 'daiyu' || e.source === 'daiyu')))
+  // 拖动贾宝玉节点并重路由，所有路径保持有限坐标
+  const byNode = sc.nodes.find((n) => n.id === 'baoyu')
+  byNode.x += 60
+  byNode.y += 20
+  rerouteGenealogyScene(sc)
+  assert.ok(sc.edges.every((e) => e.path.every((pt) => Number.isFinite(pt.x) && Number.isFinite(pt.y))))
+
+  // 分享链接 view=genealogy 往返
+  const url = bookLink('https://zhiying.example/', { book_id: 'hlm', example_slug: 'hongloumeng' }, { mode: 'all', from: 0, to: 0 }, 'baoyu', 'genealogy')
+  const parsed = readBookLink(new URL(url).search)
+  assert.equal(parsed.example, 'hongloumeng')
+  assert.equal(parsed.person, 'baoyu')
+  assert.equal(parsed.view, 'genealogy')
+})
+
+test('以规范主语判断方向，不能从同名、未知关系或共同子女推断配偶', () => {
+  const nodes = ['a', 'b', 'c', 'd'].map((id) => kinPerson(id, '同名', { primary: 'school' }))
+  const factions = [{ faction_id: 'school', kind: 'school', name: '学校', member_ids: nodes.map(n => n.person_id) }]
+  const edges = [
+    kinEdge('c', 'a', [{ predicate: 'parent_of', directed: true, source: 'a' }]),
+    kinEdge('b', 'c', [{ predicate: 'parent_of', directed: true }]),
+    kinEdge('d', 'c', [{ predicate: 'adoptive_parent_of', directed: true }]),
+    kinEdge('a', 'b', [{ predicate: 'custom', label: '夫妻' }]),
+  ]
+  const data = { nodes, factions, edges }
+  const [fam] = extractFamilies(data)
+  assert.equal(fam.generationOf.c, 1)
+  assert.notEqual(fam.name, '学校')
+  const scene = buildGenealogyScene({ data, selection: fam.id, showNonKin: false, focusSingle: false })
+  assert.ok(scene.edges.some(e => e.genealogyKind === 'adoptive'))
+  assert.ok(!scene.edges.some(e => e.genealogyKind === 'spouse'))
+  assert.deepEqual(new Set(scene.genealogy.lineageOf.a.nodes), new Set(['a', 'c']))
+  delete edges[0].tags[0].source_person_id
+  assert.deepEqual(extractFamilies(data), [])
+})
+
+test('局部排布按主成员计入一半边界，七代宗族仅提示专视，并排分享保留章节', () => {
+  const ids = Array.from({length: 15}, (_, i) => `p${i}`)
+  const nodes = ids.map(id => kinPerson(id, id))
+  const byId = new Map(nodes.map(n => [n.person_id, n]))
+  const edges = ids.slice(1).map((child, i) => kinEdge(ids[Math.min(i, 5)], child, [{predicate: 'parent_of', directed: true}]))
+  const first = edges.slice(0, 3)
+  assert.ok(tryLayoutBlockAsGenealogy(ids.slice(0, 8), first, byId))
+  assert.equal(tryLayoutBlockAsGenealogy(ids.slice(0, 9), first, byId), null)
+  assert.ok(tryLayoutBlockAsGenealogy(ids.slice(0, 9), first, byId, new Map([['p8', 'other']])))
+  const [fam] = extractFamilies({nodes, edges, factions: []})
+  assert.equal(fam.generationCount, 7)
+  assert.equal(fam.major, true)
+  assert.equal(tryLayoutBlockAsGenealogy(ids, edges, byId), null)
+  const range = {mode: 'range', from: 3, to: 12}
+  const link = bookLink('https://zhiying.example/', {book_id:'test'}, range, null, 'genealogy', 'all')
+  const parsed = readBookLink(new URL(link).search)
+  assert.equal(parsed.family, 'all')
+  assert.deepEqual(parsed.chapterFocus, range)
 })

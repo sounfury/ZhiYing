@@ -1,5 +1,11 @@
 /* 侧栏样式：容器与页签、范围提示、人物卡 / 连线详情 / 本书概览、人名册列表、章节卡片。类名均限定在 .side 内。 */
 
+.side .person-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 /* ── 容器与页签：页签固定在顶，内容区单独滚动 ── */
 .side {
   border-left: 1px solid var(--line);

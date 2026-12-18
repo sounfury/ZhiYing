@@ -31,6 +31,8 @@ interface MoreFiltersMenuProps {
   factions: GraphFaction[] | null
   selectedFactions: string[]
   onSelectedFactionsChange: (ids: string[]) => void
+  /** 处于族谱专视时停用势力块筛选（按血缘跨势力串联） */
+  inGenealogy?: boolean
   disabled?: boolean
 }
 
@@ -55,6 +57,7 @@ export function MoreFiltersMenu({
   factions,
   selectedFactions,
   onSelectedFactionsChange,
+  inGenealogy = false,
   disabled,
 }: MoreFiltersMenuProps) {
   const [showAllTypes, setShowAllTypes] = useState(false)
@@ -81,7 +84,7 @@ export function MoreFiltersMenu({
       type="button"
       className={`type-chip${typeFilter.includes(t.predicate) ? ' on' : ''}`}
       title={t.definition}
-      disabled={disabled}
+      disabled={disabled || inGenealogy}
       onClick={() => toggleType(t.predicate)}
     >
       {t.label}
@@ -97,7 +100,7 @@ export function MoreFiltersMenu({
             <input
               type="checkbox"
               checked={effectiveCats.includes(s.category)}
-              disabled={disabled}
+              disabled={disabled || inGenealogy}
               onChange={() => toggleCat(s.category)}
             />
             <span className={`hsym ${s.cls}`} />
@@ -112,7 +115,7 @@ export function MoreFiltersMenu({
           <h5>
             关系类型 <span>{typeFilter.length ? `只看 ${typeFilter.length} 种` : '不限'}</span>
             {typeFilter.length > 0 && (
-              <button type="button" className="fp-reset" onClick={() => onTypeFilterChange([])} disabled={disabled}>
+              <button type="button" className="fp-reset" onClick={() => onTypeFilterChange([])} disabled={disabled || inGenealogy}>
                 清空
               </button>
             )}
@@ -159,13 +162,20 @@ export function MoreFiltersMenu({
         )}
       </section>
 
-      {factions && factions.length > 0 && (
-        <FactionFilter
-          factions={factions}
-          selected={selectedFactions}
-          onChange={onSelectedFactionsChange}
-          disabled={disabled}
-        />
+      {inGenealogy ? (
+        <section className="fp-sec">
+          <h5>族谱范围</h5>
+          <div className="fp-note">族谱保留跨势力的亲属关系，退出族谱后可按关系或势力筛选</div>
+        </section>
+      ) : (
+        factions && factions.length > 0 && (
+          <FactionFilter
+            factions={factions}
+            selected={selectedFactions}
+            onChange={onSelectedFactionsChange}
+            disabled={disabled}
+          />
+        )
       )}
     </>
   )

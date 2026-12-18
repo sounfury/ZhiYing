@@ -27,7 +27,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       const params = new URLSearchParams(window.location.search)
       if (!params.has('example')) {
-        for (const key of ['book', 'focus', 'chapter', 'chapter_mode']) params.delete(key)
+        for (const key of ['book', 'focus', 'view', 'family', 'chapter', 'chapter_mode']) params.delete(key)
         const query = params.toString()
         window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash)
       }
