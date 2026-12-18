@@ -445,14 +445,14 @@ class SpringAiV2Engine(
         val messages = listOf(SystemMessage(system), UserMessage(user))
         val res = invoker.invoke(messages, spec, control, meter)
         if (res is InvokeResult.Failed) error("模型调用失败 ${res.failure}：${res.message}")
-        val reply = (res as InvokeResult.Reply).response.result ?: error("模型回复为空")
-        check(!reply.metadata.finishReason.equals("length", ignoreCase = true)) { "模型回复被截断" }
-        val root = parseJsonTree(reply.output.text.orEmpty()) ?: error("模型回复无法解析")
-        check(validate(root)) { "模型回复缺少必需结构字段" }
+        val reply = (res as InvokeResult.Reply).response.result ?: error("模型调用失败 UNEXPECTED_REPLY：模型回复为空")
+        check(!reply.metadata.finishReason.equals("length", ignoreCase = true)) { "模型调用失败 UNEXPECTED_REPLY：模型回复被截断" }
+        val root = parseJsonTree(reply.output.text.orEmpty()) ?: error("模型调用失败 UNEXPECTED_REPLY：模型回复无法解析")
+        check(validate(root)) { "模型调用失败 UNEXPECTED_REPLY：模型回复缺少必需结构字段" }
         return try {
             LlmJson.toolMapper.treeToValue(root, T::class.java)
         } catch (e: Exception) {
-            error("模型回复反序列化失败：${e.message}")
+            error("模型调用失败 UNEXPECTED_REPLY：模型回复反序列化失败：${e.message}")
         }
     }
 

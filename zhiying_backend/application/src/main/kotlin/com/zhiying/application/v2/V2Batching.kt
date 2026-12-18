@@ -130,9 +130,15 @@ internal object V2Batching {
             }
         }
         val (oversized, normal) = toResolve.partition { it.entities.size > maxEntities }
+        val normalBatches = packNormalClusters(normal, maxEntities)
+        log.info(
+            "阶段二归并开始：原始歧义簇 ${ambiguous.size}（${ambiguous.sumOf { it.entities.size }} 实体）" +
+                "→ 预折合后待裁决 ${toResolve.size} 簇（${toResolve.sumOf { it.entities.size }} 代表，" +
+                "普通批 ${normalBatches.size}，超大簇 ${oversized.size}：${oversized.map { it.entities.size }}）",
+        )
         var stats = ModelCallStats()
         val normalResults =
-            runBounded(packNormalClusters(normal, maxEntities), config.concurrency, control) { batch ->
+            runBounded(normalBatches, config.concurrency, control) { batch ->
                 resolveBatchSafely(batch, foldedSummaries, control, resolver)
             }
         for (res in normalResults) {
@@ -144,10 +150,11 @@ internal object V2Batching {
             groups += expandGroups(largeGroups, allOrigins)
             stats += largeStats
         }
+        log.info("阶段二归并完成：产出 ${groups.size} 人物组，请求 ${stats.requests} 次，token ${stats.usage.total}")
         return groups to stats
     }
 
-    /** 超大歧义簇分段裁决并生成代表实体逐轮归并：奇轮按正向主名、偶轮按反向主名切片，保证每次请求实体数受限。 */
+    /** 超大歧义簇分段裁决并生成代表实体逐轮归并：奇轮按正向主名、偶轮按反向主名切片，保证至少尝试不同方向并保留未归属语境实体。 */
     private fun resolveLargeCluster(
         cluster: EntityCluster,
         relationSummary: Map<String, List<String>>,
@@ -160,27 +167,58 @@ internal object V2Batching {
         var originByRef = currentEntities.associate { it.ref to setOf(it.ref) }
         var currentSummary = relationSummary
         var totalStats = ModelCallStats()
+        var consecutiveStagnant = 0
         for (round in 1..MAX_HIERARCHY_ROUNDS) {
-            val ordered = EntityPreFolder.sortForSlicing(currentEntities, reverseName = round % 2 == 0)
-            val slices =
-                ordered.chunked(maxEntities).mapIndexed { idx, slice ->
-                    EntityCluster("${cluster.id}_r${round}s${idx + 1}", slice, cluster.reasons)
-                }
+            val slices = sliceForRound(cluster, currentEntities, currentSummary, maxEntities, round)
             val batchResults =
                 runBounded(slices, config.concurrency, control) { sub ->
                     resolveBatchSafely(listOf(sub), currentSummary, control, resolver)
                 }
             val roundGroups = batchResults.flatMap { it.groups }
             totalStats = batchResults.fold(totalStats) { acc, r -> acc + r.stats }
-            if (slices.size == 1 || roundGroups.size >= currentEntities.size || round == MAX_HIERARCHY_ROUNDS) {
-                return expandGroups(roundGroups, originByRef) to totalStats
+            log.info("阶段二超大簇 ${cluster.id} 第 $round 轮：${currentEntities.size} 代表 / ${slices.size} 批 → ${roundGroups.size} 组")
+            val claimed = roundGroups.flatMapTo(mutableSetOf()) { it.memberRefs }
+            val unclaimedCtx = currentEntities.count { it.ref !in claimed && it.stableNames.isEmpty() }
+            val stagnant = roundGroups.size + unclaimedCtx >= currentEntities.size
+            consecutiveStagnant = if (stagnant) consecutiveStagnant + 1 else 0
+            val stop =
+                slices.size <= 1 || consecutiveStagnant >= 2 || round == MAX_HIERARCHY_ROUNDS ||
+                    (stagnant && sameNextPartition(slices, currentEntities, currentSummary, maxEntities, round))
+            if (stop) return expandGroups(roundGroups, originByRef) to totalStats
+            if (!stagnant) {
+                val promoted = promoteRepresentatives(cluster.id, round, roundGroups, currentEntities, originByRef, currentSummary)
+                currentEntities = promoted.first
+                originByRef = promoted.second
+                currentSummary = promoted.third
             }
-            val promoted = promoteRepresentatives(cluster.id, round, roundGroups, currentEntities, originByRef, currentSummary)
-            currentEntities = promoted.first
-            originByRef = promoted.second
-            currentSummary = promoted.third
         }
         return emptyList<ResolvedGroup>() to totalStats
+    }
+
+    private fun sliceForRound(
+        cluster: EntityCluster,
+        entities: List<LocalEntity>,
+        summary: Map<String, List<String>>,
+        maxEntities: Int,
+        round: Int,
+    ): List<EntityCluster> {
+        val ordered = EntityPreFolder.sortForSlicing(entities, summary, reverseName = round % 2 == 0)
+        return EntityPreFolder.buildBalancedSlices(ordered, maxEntities).mapIndexed { idx, slice ->
+            EntityCluster("${cluster.id}_r${round}s${idx + 1}", slice, cluster.reasons)
+        }
+    }
+
+    private fun sameNextPartition(
+        slices: List<EntityCluster>,
+        currentEntities: List<LocalEntity>,
+        currentSummary: Map<String, List<String>>,
+        maxEntities: Int,
+        round: Int,
+    ): Boolean {
+        val currentPartition = slices.map { c -> c.entities.mapTo(mutableSetOf()) { it.ref } }.toSet()
+        val nextOrdered = EntityPreFolder.sortForSlicing(currentEntities, currentSummary, reverseName = (round + 1) % 2 == 0)
+        val nextPartition = EntityPreFolder.buildBalancedSlices(nextOrdered, maxEntities).map { s -> s.mapTo(mutableSetOf()) { it.ref } }.toSet()
+        return currentPartition == nextPartition
     }
 
     /** 单批实体归并容错：遇瞬时超时或回复异常时拆半重试一次，仍失败则退化保留批内代表组，避免单批抖动中断整书。 */
@@ -237,8 +275,17 @@ internal object V2Batching {
     }
 
     private fun fallbackGroup(entity: LocalEntity): ResolvedGroup? {
-        val formal = entity.stableNames.firstOrNull()?.name?.trim()?.takeIf(String::isNotEmpty) ?: return null
-        val aliases = entity.stableNames.map { it.name.trim() }.filter { it.isNotEmpty() && it != formal }.distinct()
+        val formal =
+            entity.stableNames
+                .firstOrNull()
+                ?.name
+                ?.trim()
+                ?.takeIf(String::isNotEmpty) ?: return null
+        val aliases =
+            entity.stableNames
+                .map { it.name.trim() }
+                .filter { it.isNotEmpty() && it != formal }
+                .distinct()
         return ResolvedGroup(
             formalName = formal,
             aliases = aliases,
@@ -275,6 +322,14 @@ internal object V2Batching {
                     .flatMap { relationSummary[it].orEmpty() }
                     .distinct()
                     .take(MAX_SUMMARY_RELS)
+        }
+        val claimed = groups.flatMapTo(mutableSetOf()) { it.memberRefs }
+        for (entity in entities) {
+            if (entity.ref !in claimed && entity.stableNames.isEmpty()) {
+                nextEntities += entity
+                nextOrigins[entity.ref] = originByRef[entity.ref].orEmpty()
+                nextSummary[entity.ref] = relationSummary[entity.ref].orEmpty()
+            }
         }
         return Triple(nextEntities, nextOrigins, nextSummary)
     }

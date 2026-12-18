@@ -72,13 +72,17 @@ class V2LongNovelAndEdgeCasesTest {
         val sofia = LocalEntity("c2#1:p4", "p4", c2, 2, listOf(LocalName("索菲亚", LocalNameKind.FORMAL)), Gender.FEMALE)
         val linM = LocalEntity("c1#1:p5", "p5", c1, 1, listOf(LocalName("林青", LocalNameKind.FORMAL)), Gender.MALE)
         val linF = LocalEntity("c2#1:p5", "p5", c2, 2, listOf(LocalName("林青", LocalNameKind.FORMAL)), Gender.FEMALE)
+        val ivan = LocalEntity("c1#1:p6", "p6", c1, 1, listOf(LocalName("伊万", LocalNameKind.FORMAL)), Gender.MALE)
+        val katya = LocalEntity("c2#1:p6", "p6", c2, 2, listOf(LocalName("卡捷琳娜·伊万诺夫娜", LocalNameKind.FORMAL)), Gender.FEMALE)
+        val son1 = LocalEntity("c1#1:p7", "p7", c1, 1, listOf(LocalName("上尉的儿子", LocalNameKind.APPELLATION)), Gender.MALE)
+        val son2 = LocalEntity("c2#1:p7", "p7", c2, 2, listOf(LocalName("上帝的儿子", LocalNameKind.APPELLATION)), Gender.MALE)
 
         val obs1 =
             ChunkObservation(
                 "c1#1",
                 c1,
                 1,
-                listOf(zhang1, wife2, child1, momAnon, linM),
+                listOf(zhang1, wife2, child1, momAnon, linM, ivan, son1),
                 listOf(
                     LocalRelation("r1", c1, 1, wife2.ref, zhang1.ref, "妻子", note = "妻", quotes = emptyList()),
                     LocalRelation("r2", c1, 1, momAnon.ref, child1.ref, "母亲", note = "母", quotes = emptyList()),
@@ -91,7 +95,7 @@ class V2LongNovelAndEdgeCasesTest {
                 "c2#1",
                 c2,
                 2,
-                listOf(zhang2, li2, child2, sofia, linF),
+                listOf(zhang2, li2, child2, sofia, linF, katya, son2),
                 listOf(
                     LocalRelation("r3", c2, 2, zhang2.ref, li2.ref, "丈夫", note = "夫", quotes = emptyList()),
                     LocalRelation("r4", c2, 2, child2.ref, sofia.ref, "儿子", note = "子", quotes = emptyList()),
@@ -104,6 +108,8 @@ class V2LongNovelAndEdgeCasesTest {
         check(clusterRefSets.any { wife2.ref in it && li2.ref in it }) { "无向夫妻反向表达应共享同一硬槽位" }
         check(clusterRefSets.any { momAnon.ref in it && sofia.ref in it }) { "有向亲子反向表达应共享同一规范槽位" }
         check(clusterRefSets.any { linM.ref in it && linF.ref in it }) { "同名男女冲突不能走快路径静默合并" }
+        check(clusterRefSets.none { ivan.ref in it && katya.ref in it }) { "单名不应因父称子串误连到异性全名" }
+        check(clusterRefSets.none { son1.ref in it && son2.ref in it }) { "通用描述性称谓不应因共享「儿子」串成同簇" }
     }
 
     @Test
@@ -382,9 +388,10 @@ class V2LongNovelAndEdgeCasesTest {
     }
 
     @Test
-    fun `阶段二预折合压缩重复同名与同锚点语境实体，保留同块与性别冲突，且超时批次拆半容错`() {
-        val sameName =
-            (1..20).map { i ->
+    fun `阶段二预折合防同块错合、支持稳定称呼精确召回与语境去章号防孤片，并支持反向轮换与回复异常拆半`() {
+        // 1. 正常无同块冲突的同名跨章实体直接折成 1 个，带「第N章」前缀的同锚点语境实体跨章折成 1 个
+        val cleanSameName =
+            (1..10).map { i ->
                 LocalEntity(
                     "c$i#1:p1",
                     "p1",
@@ -395,26 +402,57 @@ class V2LongNovelAndEdgeCasesTest {
                     "修道士$i",
                 )
             }
-        val sameChunkDup =
-            LocalEntity("c1#1:p2", "p2", ChapterId("c1"), 1, listOf(LocalName("阿辽沙", LocalNameKind.FORMAL)), Gender.MALE)
-        val femaleConflict =
-            LocalEntity("c21#1:p1", "p1", ChapterId("c21"), 21, listOf(LocalName("阿辽沙", LocalNameKind.FORMAL)), Gender.FEMALE)
         val ctx1 = LocalEntity("c1#1:ctx", "ctx", ChapterId("c1"), 1, listOf(LocalName("父亲", LocalNameKind.CONTEXT)), Gender.MALE)
         val ctx2 = LocalEntity("c2#1:ctx", "ctx", ChapterId("c2"), 2, listOf(LocalName("父亲", LocalNameKind.CONTEXT)), Gender.MALE)
-        val summary = mapOf(ctx1.ref to listOf("父亲 → 米嘉"), ctx2.ref to listOf("父亲 → 米嘉"))
+        val summary = mapOf(ctx1.ref to listOf("第1章: 本人是「米嘉」的父亲"), ctx2.ref to listOf("第2章: 本人是「米嘉」的父亲"))
+        val cleanFolded = EntityPreFolder.fold(EntityCluster("C1", cleanSameName + ctx1 + ctx2, setOf("同名")), summary)
+        check(cleanFolded.cluster.entities.size == 2 && cleanFolded.originByRef.values.sumOf { it.size } == 12)
 
-        val folded =
-            EntityPreFolder.fold(
-                EntityCluster("C1", sameName + sameChunkDup + femaleConflict + ctx1 + ctx2, setOf("同名")),
-                summary,
+        // 2. P0 回归：同名同性双人在不同章出现顺序互换（医生/律师），严禁跨章错预折合，须全部原样交模型裁决
+        val doc1 = LocalEntity("k1#1:p1", "p1", ChapterId("k1"), 1, listOf(LocalName("林青", LocalNameKind.FORMAL)), Gender.MALE, "医生")
+        val law1 = LocalEntity("k1#1:p2", "p2", ChapterId("k1"), 1, listOf(LocalName("林青", LocalNameKind.FORMAL)), Gender.MALE, "律师")
+        val law2 = LocalEntity("k2#1:p1", "p1", ChapterId("k2"), 2, listOf(LocalName("林青", LocalNameKind.FORMAL)), Gender.MALE, "律师")
+        val doc2 = LocalEntity("k2#1:p2", "p2", ChapterId("k2"), 2, listOf(LocalName("林青", LocalNameKind.FORMAL)), Gender.MALE, "医生")
+        val dupFolded = EntityPreFolder.fold(EntityCluster("C2", listOf(doc1, law1, law2, doc2), setOf("同名")), emptyMap())
+        check(dupFolded.cluster.entities.size == 4) { "存在同块冲突时禁止跨章预折合，实际：${dupFolded.cluster.entities.size}" }
+
+        // 3. P1 回归：稳定 APPELLATION（「王掌柜」）连续多章出现应精确召回并归为同一人
+        val wangObs =
+            (1..3).map { i ->
+                val chId = ChapterId("w$i")
+                val e = LocalEntity("w$i#1:p1", "p1", chId, i, listOf(LocalName("王掌柜", LocalNameKind.APPELLATION)), Gender.MALE)
+                ChunkObservation("w$i#1", chId, i, listOf(e), emptyList(), emptyList(), "茶馆")
+            }
+        val wangBlocking = EntityBlocking.cluster(wangObs)
+        check(wangBlocking.ambiguous.size == 1 && wangBlocking.ambiguous.single().entities.size == 3)
+
+        // 4. P1 回归：18 稳定 + 1 纯语境，以及满片（2 稳定 + 2 纯语境，上限 2）均不得产生全纯语境孤片
+        val eighteenStable =
+            (1..18).map { i ->
+                LocalEntity("s$i#1:p1", "p1", ChapterId("s$i"), i, listOf(LocalName("甲$i", LocalNameKind.FORMAL)), Gender.MALE)
+            }
+        val lonelyCtx = LocalEntity("s19#1:ctx", "ctx", ChapterId("s19"), 19, listOf(LocalName("老者", LocalNameKind.CONTEXT)), Gender.MALE)
+        val balanced = EntityPreFolder.buildBalancedSlices(eighteenStable + lonelyCtx, maxEntities = 18)
+        check(balanced.size == 2 && balanced.all { slice -> slice.any { it.stableNames.isNotEmpty() } && slice.size <= 18 })
+        val fullCtxTest =
+            listOf(
+                LocalEntity("f1#1:p1", "p1", ChapterId("f1"), 1, listOf(LocalName("王英", LocalNameKind.FORMAL)), Gender.FEMALE),
+                LocalEntity("f2#1:p1", "p1", ChapterId("f2"), 2, listOf(LocalName("赵芳", LocalNameKind.FORMAL)), Gender.FEMALE),
+                LocalEntity("f3#1:p1", "p1", ChapterId("f3"), 3, listOf(LocalName("夫人", LocalNameKind.CONTEXT)), Gender.FEMALE),
+                LocalEntity("f4#1:p1", "p1", ChapterId("f4"), 4, listOf(LocalName("太太", LocalNameKind.CONTEXT)), Gender.FEMALE),
             )
-        // 男女同时冲突时，19 个男性阿辽沙折成 1 个 + 同块重复 1 个 + 女性 1 个 + 性别未知 1 个 + 2 个同锚点语境折成 1 个 -> 共 5 个代表
-        check(folded.cluster.entities.size == 5) { "预折合代表数不符：${folded.cluster.entities.size}" }
-        check(folded.originByRef.values.sumOf { it.size } == 24)
+        val fullCtxSummary =
+            mapOf(
+                "f3#1:p1" to listOf("第3章: 本人是「李明」的妻子"),
+                "f4#1:p1" to listOf("第4章: 「李明」是本人的丈夫"),
+            )
+        val sortedFull = EntityPreFolder.sortForSlicing(fullCtxTest, fullCtxSummary, reverseName = false)
+        val balancedFull = EntityPreFolder.buildBalancedSlices(sortedFull, maxEntities = 2)
+        check(balancedFull.size == 2 && balancedFull.all { slice -> slice.any { it.stableNames.isNotEmpty() } && slice.size == 2 })
 
-        // 验证阶段 2 单批 TIMEOUT 时自动拆半重试并完成归并
-        val book = BookId("timeout-split")
-        val chapters = (1..4).map { i -> Chapter(ChapterId("t$i"), book, i, "第${i}章", TextRevision(1), "林家第${i}章正文。") }
+        // 5. P1 回归：首轮正向无缩减时触发第 2 轮反向切片完成同姓合并，且 UNEXPECTED_REPLY 异常也能触发拆半重试
+        val book = BookId("reverse-and-split")
+        val chapters = (1..4).map { i -> Chapter(ChapterId("t$i"), book, i, "第${i}章", TextRevision(1), "测试第${i}章正文。") }
         val obs =
             chapters.map { ch ->
                 val e1 =
@@ -438,7 +476,7 @@ class V2LongNovelAndEdgeCasesTest {
                 ChunkObservation("${ch.id.value}#1", ch.id, ch.order, listOf(e1, e2), emptyList(), emptyList(), "摘要")
             }
         val splitCalls = AtomicInteger(0)
-        val timeoutThenSplit =
+        val replyErrThenSplit =
             object : V2EntityResolver {
                 override fun resolve(
                     clusters: List<EntityCluster>,
@@ -446,7 +484,7 @@ class V2LongNovelAndEdgeCasesTest {
                     control: ModelCallControl,
                 ): EntityBatchResult {
                     val count = clusters.sumOf { it.entities.size }
-                    if (count >= 6) error("模型调用失败 TIMEOUT：simulated timeout")
+                    if (count >= 6) error("模型调用失败 UNEXPECTED_REPLY：模型回复被截断")
                     splitCalls.incrementAndGet()
                     val gs =
                         clusters.flatMap { c ->
@@ -458,8 +496,59 @@ class V2LongNovelAndEdgeCasesTest {
                 }
             }
         val noopSynth = buildBoundedSynthesizer(AtomicInteger(0), AtomicInteger(0), AtomicInteger(0))
-        val merged = V2Pipeline(buildEpicExtractor(), timeoutThenSplit, noopSynth).merge(book, chapters, obs, ModelCallControl(), V2Config())
+        val merged =
+            V2Pipeline(buildEpicExtractor(), replyErrThenSplit, noopSynth).merge(book, chapters, obs, ModelCallControl(), V2Config())
         check(splitCalls.get() == 2 && merged.revision.persons.size == 8)
+
+        // 6. 验证首轮无缩减时第 2 轮反向切片会被执行（正序 [A1,B2]/[C1,D2] 分开，反序 [A1,C1]/[B2,D2] 同片）
+        val seenSlices = mutableListOf<Set<String>>()
+        val reverseOnlyMerge =
+            object : V2EntityResolver {
+                override fun resolve(
+                    clusters: List<EntityCluster>,
+                    relationSummaryByRef: Map<String, List<String>>,
+                    control: ModelCallControl,
+                ): EntityBatchResult {
+                    val entities = clusters.flatMap { it.entities }
+                    val names = entities.map { it.label }.toSet()
+                    seenSlices += names
+                    val groups =
+                        if ("A1" in names && "C1" in names) {
+                            val pair = entities.filter { it.label in setOf("A1", "C1") }
+                            val rest = entities.filterNot { it in pair }
+                            listOf(ResolvedGroup(pair.mapTo(linkedSetOf()) { it.ref }, "A1", listOf("C1"), Gender.MALE, null)) +
+                                rest.map { ResolvedGroup(setOf(it.ref), it.label, emptyList(), it.gender, null) }
+                        } else {
+                            entities.map { ResolvedGroup(setOf(it.ref), it.label, emptyList(), it.gender, null) }
+                        }
+                    return EntityBatchResult(groups, ModelCallStats(requests = 1))
+                }
+            }
+        val revObs =
+            listOf("A1", "B2", "C1", "D2").mapIndexed { i, nm ->
+                val chId = ChapterId("t${i + 1}")
+                val e =
+                    LocalEntity(
+                        "t${i + 1}#1:e",
+                        "e",
+                        chId,
+                        i + 1,
+                        listOf(LocalName(nm, LocalNameKind.FORMAL), LocalName("卡氏", LocalNameKind.ALIAS)),
+                        Gender.MALE,
+                    )
+                ChunkObservation("t${i + 1}#1", chId, i + 1, listOf(e), emptyList(), emptyList(), "摘要")
+            }
+        val revMerged =
+            V2Pipeline(buildEpicExtractor(), reverseOnlyMerge, noopSynth).merge(
+                book,
+                chapters,
+                revObs,
+                ModelCallControl(),
+                V2Config(concurrency = 1, entityBatchMaxEntities = 2),
+            )
+        check(seenSlices.take(2).none { setOf("A1", "C1") == it }) { "首轮正向切片 A1 与 C1 应分开：$seenSlices" }
+        check(seenSlices.drop(2).any { setOf("A1", "C1") == it }) { "第二轮反向切片 A1 与 C1 应同片：$seenSlices" }
+        check(revMerged.revision.persons.size == 3) { "首轮无缩减后应通过反向切片合并为 3 人" }
     }
 
     private fun buildEpicExtractor(): V2ChunkExtractor =
