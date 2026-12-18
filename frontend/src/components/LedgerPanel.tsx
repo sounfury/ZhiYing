@@ -4,10 +4,11 @@
  * 「重读本章」触发单章重跑（PRD §5.8 保留能力），分析进行中禁用。
  */
 import { useEffect, useRef, useState } from 'react'
-import type { BookMeta, ChapterBrief, ChapterLedger } from '../api'
+import type { BookMeta, ChapterBrief, ChapterLedger, LedgerPerson } from '../api'
 import type { LedgerEntry } from '../hooks/useLedger'
 import { formatWords } from '../labels'
 import type { ChapterFocusState } from '../types'
+import { ChangeBadge } from './PersonParts'
 
 interface LedgerPanelProps {
   chapters: ChapterBrief[]
@@ -202,6 +203,31 @@ function ChapterCard({
   )
 }
 
+/** 章节出场人物标签：已映射到全书人物时可点击定位，未入册实体仅展示。 */
+function LedgerPersonChip({
+  person,
+  label,
+  onFocusPerson,
+}: {
+  person: LedgerPerson
+  label: string
+  onFocusPerson: (personId: string) => void
+}) {
+  const aliases = person.aliases_in_chapter.length ? `本章又称：${person.aliases_in_chapter.join('、')}` : undefined
+  if (person.mapped === false) {
+    return (
+      <span className="chip" title={aliases ? `未入全书人名册 · ${aliases}` : '未入全书人名册'}>
+        {label}
+      </span>
+    )
+  }
+  return (
+    <button type="button" className="chip as-btn" title={aliases} onClick={() => onFocusPerson(person.person_id)}>
+      {label}
+    </button>
+  )
+}
+
 /** 展开后的二级明细：本章人物、关系（含依据）、事件 */
 function ChapterDetail({
   ledger,
@@ -230,15 +256,7 @@ function ChapterDetail({
           </h3>
           <div className="chips">
             {ledger.persons.map((p) => (
-              <button
-                key={p.person_id}
-                type="button"
-                className="chip as-btn"
-                title={p.aliases_in_chapter.length ? `本章又称：${p.aliases_in_chapter.join('、')}` : undefined}
-                onClick={() => onFocusPerson(p.person_id)}
-              >
-                {displayName(p.person_id)}
-              </button>
+              <LedgerPersonChip key={p.person_id} person={p} label={displayName(p.person_id)} onFocusPerson={onFocusPerson} />
             ))}
           </div>
         </section>
@@ -256,6 +274,7 @@ function ChapterDetail({
                   {rel.directed ? '→' : '—'} {rel.label} {rel.directed ? '→' : '—'}
                 </span>
                 <span className="nm">{displayName(rel.person_b)}</span>
+                <ChangeBadge change={rel.change} />
                 {rel.status === 'pending' && <span className="tag-past">待确认</span>}
               </div>
               {rel.evidence.quote && <p className="ev-quote">「{rel.evidence.quote}」</p>}

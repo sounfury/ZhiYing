@@ -2,7 +2,7 @@
  * 侧栏「人物」页签：
  * - 未选中：本书概览（书名、作者、人物 / 关系 / 势力数，耗时与用量）+ 出场最多的人物；
  * - 选中人物：人物卡（标签、所属势力、全书简介或单章里的事件、出场章节条、以此人为中心、按硬 / 中 / 软分组的关系与依据）；
- * - 选中连线：两人之间每条关系的类型、硬度、章节与引文。
+ * - 选中连线：两人之间每条关系的类型、硬度、章节、依据与演变时间线。
  * 聚焦视图照常显示全书简介，单章另列本章记录（PRD §5.7.1），证据展示遵循 PRD §5.6。
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -21,7 +21,7 @@ import { useAuth } from '../useAuth'
 import { UNASSIGNED_FACTION_ID, factionColor } from '../factions'
 import { edgeDirection } from '../relationDirection'
 import { GENDER_LABEL, IMPORTANCE_LABEL, formatTokens, shortTitle } from '../labels'
-import { Avatar, HardnessSymbol, PersonRow } from './PersonParts'
+import { Avatar, ChangeBadge, HardnessSymbol, PersonRow } from './PersonParts'
 import { FeedbackButton } from '../feedback/FeedbackButton'
 import {
   HARDNESS_LABEL,
@@ -375,11 +375,13 @@ function ChapterNotes({
   const [showAll, setShowAll] = useState(false)
   const notes = useMemo(() => {
     if (!ledger) return []
-    // 本章才登场的人在章结果里只有章内编号，没有全书 ID，所以再按称呼认一遍
+    // 已映射的人物严格按全书 ID 匹配，避免混淆同名异人；仅未映射的局部实体按称呼回退
     const names = new Set([node.name, ...node.aliases])
     const ids = new Set([node.person_id])
     for (const p of ledger.persons) {
-      if ([p.name ?? '', ...p.aliases_in_chapter].some((n) => names.has(n))) ids.add(p.person_id)
+      if (p.mapped === false && [p.name ?? '', ...p.aliases_in_chapter].some((n) => names.has(n))) {
+        ids.add(p.person_id)
+      }
     }
     const texts = [
       ...ledger.relations
@@ -520,6 +522,7 @@ function RelRow({
         >
           {name}
         </button>
+        <ChangeBadge change={tag.focus_change ?? tag.latest_change} />
         {showNow && tag.in_focus_chapter && <span className="tag-now">本章</span>}
         <span className="chs">{chapterList(tag.chapter_ids, chapterLabel)}</span>
       </div>
@@ -539,13 +542,14 @@ function RelRow({
 
 /* ── 连线详情 ── */
 
-function EdgeCard({ edge, graph, chapterLabel, onFocusPerson }: DetailPanelProps & { edge: GraphEdge }) {
+function EdgeCard({ edge, graph, chapterLabel, onFocusPerson, onJumpChapter }: DetailPanelProps & { edge: GraphEdge }) {
   const byId = new Map((graph?.nodes ?? []).map((n) => [n.person_id, n]))
   const a = byId.get(edge.person_a)
   const b = byId.get(edge.person_b)
   const nameOf = (id: string) => byId.get(id)?.name ?? id
   const single = graph?.chapter_focus?.mode === 'single'
   const label = (id: number) => chapterLabel(id)
+  const timeline = edge.timeline?.slice().sort((x, y) => x.chapter_id - y.chapter_id)
   const tags = [...edge.tags].sort(
     (x, y) => HARDNESS_ORDER.indexOf(hardnessOf(x)) - HARDNESS_ORDER.indexOf(hardnessOf(y)) || y.display_score - x.display_score,
   )
@@ -576,7 +580,9 @@ function EdgeCard({ edge, graph, chapterLabel, onFocusPerson }: DetailPanelProps
             <section key={t.key} className="sec">
               <h3>
                 <HardnessSymbol hardness={h} />
-                {t.label} · {HARDNESS_LABEL[h]}关系 <span>{chapterList(t.chapter_ids, label)}</span>
+                {t.label} · {HARDNESS_LABEL[h]}关系
+                <ChangeBadge change={t.focus_change ?? t.latest_change} />
+                <span>{chapterList(t.chapter_ids, label)}</span>
                 {single && (t.in_focus_chapter ? <span className="tag-now">本章</span> : <span className="tag-past">更早</span>)}
               </h3>
               {t.directed && t.source_person_id && t.subject_role && (
@@ -589,6 +595,26 @@ function EdgeCard({ edge, graph, chapterLabel, onFocusPerson }: DetailPanelProps
             </section>
           )
         })}
+        {!!timeline?.length && (
+          <section className="sec">
+            <h3>关系演变</h3>
+            <ol className="arc-timeline">
+              {timeline.map((pt, i) => (
+                <li key={`${pt.chapter_id}|${pt.type_id}|${i}`}>
+                  <button type="button" className="text-link" onClick={() => onJumpChapter(pt.chapter_id)}>
+                    {chapterLabel(pt.chapter_id)}
+                  </button>
+                  <ChangeBadge change={pt.change} showOngoing />
+                  <span>
+                    {pt.type_name}
+                    {pt.term && pt.term !== pt.type_name && `（${pt.term}）`}
+                  </span>
+                  {pt.note && <p>{pt.note}</p>}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
       </div>
     </div>
   )

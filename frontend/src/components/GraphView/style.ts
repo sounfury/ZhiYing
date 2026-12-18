@@ -198,6 +198,7 @@ export function edgeStyle(
 
   let opacity = past ? 0.3 : 1
   if (focus.dimming) opacity = lit ? 1 : DIM * 0.8
+  else if (!past && !selected && e.latestChange === 'end') opacity = 0.62
   const shown = edgeShown(e, ctx, focus)
   if (!shown) opacity = 0
 

@@ -1,25 +1,21 @@
 /** 回归验证图谱路径、文字避让与拓扑布局；直接转译项目 TypeScript，无需新增测试依赖。 */
-const fs = require('node:fs')
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const ts = require('typescript')
-require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, filename)
+const { node, edge, palette, context, hundredPersonGraph } = require('./graph-fixture.cjs')
 const { routeEdges, nodeObstacles } = require('../src/components/GraphView/routing.ts')
 const { curvePath } = require('../src/components/GraphView/curveGeometry.ts')
 const { placeLabels } = require('../src/components/GraphView/labels.ts')
 const { computeFocus, edgeStyle, nodeStyle } = require('../src/components/GraphView/style.ts')
 const { boxAt, overlaps, pathHitsBox, pathPoint, sharedLength } = require('../src/components/GraphView/geometry.ts')
 const { buildScene } = require('../src/components/GraphView/layout.ts')
+const { toChapterLedger } = require('../src/ledgerAdapter.ts')
 const { Path } = require('@antv/g')
 
-const node = (id, x, y, name = id, importance = 'supporting') => ({ id, personId: id, ghost: false, x, y, r: 20, slot: 0, center: false, node: { person_id: id, name, importance, appearance_count: 3, faction_ids: [], primary_faction_id: null } })
-const edge = (a, b, hardness = 'hard') => ({ id: `e:${a}|${b}`, source: a, target: b, hardness, inFocus: false, controlPoints: [], path: [], labelText: '兄弟姐妹', edge: { person_a: a, person_b: b, tags: [{ directed: true, source_person_id: a, label: '保护', category: '硬关系', hardness, display_score: 1 }] } })
 const scene = (nodes, edges) => {
   routeEdges(nodes, edges)
   return { nodes, edges, twins: [], combos: [], rings: [], focusSingle: false, dense: nodes.length > 40 || edges.length > 70 }
 }
-const palette = { canvas: '#fff', ink: '#222', ink2: '#555', warn: '#c54', hard: '#222', medium: '#555', soft: '#999', serif: 'serif', sans: 'sans-serif', faction: ['#444'], factionSoft: ['#eee'] }
-const context = (extra = {}) => ({ palette, zoom: 1, hoverNode: null, hoverEdge: null, selectedNode: null, selectedEdge: null, ...extra })
+
 function assertClearLabels(sc, ctx) {
   const focus = computeFocus(sc, ctx), labels = placeLabels(sc, ctx, focus)
   const occupied = sc.nodes.map((n) => boxAt(n, n.r * 2 + 6, n.r * 2 + 6))
@@ -112,26 +108,14 @@ test('独立选中保留箭头，拖动后重新避让新位置', () => {
 })
 
 test('百人分区图保持有限路径与交互避让', () => {
-  const nodes = [], edges = [], factions = []
-  for (let group = 0; group < 5; group++) {
-    const member_ids = []
-    for (let i = 0; i < 20; i++) {
-      const id = `g${group}p${i}`
-      member_ids.push(id)
-      nodes.push({ ...node(id, 0, 0, `人物姓名${group}·${i}`, i === 0 ? 'main' : 'supporting').node, primary_faction_id: `g${group}` })
-      if (i > 0) edges.push(edge(`g${group}p0`, id, i % 3 === 0 ? 'hard' : 'medium').edge)
-      if (i > 1 && i % 2 === 0) edges.push(edge(`g${group}p${i - 1}`, id, 'soft').edge)
-    }
-    factions.push({ faction_id: `g${group}`, name: `势力${group}`, order: group, member_ids, all_member_ids: member_ids })
-    if (group > 0) edges.push(edge(`g${group - 1}p3`, `g${group}p3`).edge)
-  }
+  const graph = hundredPersonGraph()
   const start = performance.now()
-  const sc = buildScene({ slice: { nodes, edges }, factions, centerId: 'g0p0', egoId: null, useFactionLayout: true, focusSingle: false })
+  const sc = buildScene(graph)
   const built = performance.now() - start
   assert.ok(sc.edges.every((e) => e.path.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))))
   const interactions = performance.now()
   assertClearLabels(sc, context({ hoverNode: 'g0p0', zoom: 0.75 }))
-  console.log(`百人图 ${edges.length} 条关系：编排 ${built.toFixed(0)}ms，悬停文字 ${ (performance.now() - interactions).toFixed(0)}ms`)
+  console.log(`百人图 ${graph.slice.edges.length} 条关系：编排 ${built.toFixed(0)}ms，悬停文字 ${ (performance.now() - interactions).toFixed(0)}ms`)
 })
 
 test('多势力主角 / 配角在有关系的势力里生成分身，挂名势力与龙套不生成', () => {
@@ -195,4 +179,89 @@ test('场景编排覆盖势力分区、亲疏布局、中心视图与空图', ()
     assertClearLabels(sc, context({ hoverNode: 'a' }))
   }
   assert.equal(buildScene({ slice: { nodes: [], edges: [] }, factions: [], centerId: null, egoId: null, useFactionLayout: true, focusSingle: false }).nodes.length, 0)
+})
+
+test('章节账本契约合并跨块同人、标记未入册实体并兼容新类型可空字段', () => {
+  const ledger = toChapterLedger(
+    {
+      chapter_id: 2,
+      analysis_status: 'complete',
+      warnings: [],
+      summary: '第二章摘要',
+      persons: [
+        { local_id: 'c2#1:p1', existing_person_id: 'v2p-a', names: [{ name: '甲' }] },
+        { local_id: 'c2#2:p1', existing_person_id: 'v2p-a', names: [{ name: '甲' }, { name: '阿甲' }] },
+        { local_id: 'c2#1:p2', existing_person_id: null, names: [{ name: '路过老翁' }] },
+      ],
+      relations: [
+        {
+          id: 'r1',
+          source: 'c2#1:p1',
+          target: 'c2#1:p2',
+          type: { new_type: { name: '照看', definition: '长期照料', hardness: null, directed: true, source_role: null, target_role: null } },
+          change: 'establish',
+          description: '甲照看老翁',
+          evidence: [{ note: '照料', quotes: [{ text: '甲扶老翁入室' }] }],
+          verdict: 'undetermined',
+          assessment_basis: '待确认',
+        },
+      ],
+      interactions: [{ participants: ['c2#1:p1', 'c2#2:p1'], description: '独白' }],
+    },
+    [],
+  )
+  assert.equal(ledger.persons.length, 2)
+  const jia = ledger.persons.find((p) => p.person_id === 'v2p-a')
+  assert.equal(jia.mapped, true)
+  assert.deepEqual(jia.aliases_in_chapter, ['阿甲'])
+  const unmapped = ledger.persons.find((p) => p.person_id === 'c2#1:p2')
+  assert.equal(unmapped.mapped, false)
+  assert.equal(ledger.relations[0].person_a, 'v2p-a')
+  assert.equal(ledger.relations[0].status, 'pending')
+  assert.equal(ledger.relations[0].change, 'establish')
+  assert.equal(ledger.relations[0].directed, true)
+})
+
+test('双向关系边各自独立淡化，且包含有效标签的边不被其他已终止标签误淡化', () => {
+  const nodes = [node('a', 0, 0, '甲', 'main').node, node('b', 200, 0, '乙', 'supporting').node]
+  const baseTag = (key, change) => ({
+    key,
+    predicate: key,
+    label: key,
+    category: '中关系',
+    hardness: 'medium',
+    definition: key,
+    directed: true,
+    subject_role: '源',
+    object_role: '目',
+    relation_ids: [key],
+    chapter_ids: [1],
+    evidences: [],
+    display_score: 20,
+    source_person_id: 'a',
+    target_person_id: 'b',
+    latest_change: change,
+  })
+  const edges = [
+    { person_a: 'a', person_b: 'b', tags: [baseTag('love', 'end')], latest_change: 'end' },
+    { person_a: 'b', person_b: 'a', tags: [{ ...baseTag('love', 'establish'), source_person_id: 'b', target_person_id: 'a' }], latest_change: 'establish' },
+  ]
+  const sc = buildScene({ slice: { nodes, edges }, factions: [], centerId: null, egoId: null, useFactionLayout: true, focusSingle: false })
+  const ctx = context(), focus = computeFocus(sc, ctx), labels = placeLabels(sc, ctx, focus)
+  const ended = edgeStyle(sc.edges.find((e) => e.id === 'e:a|b'), sc, ctx, focus, labels)
+  const active = edgeStyle(sc.edges.find((e) => e.id === 'e:b|a'), sc, ctx, focus, labels)
+  assert.equal(ended.opacity, 0.62)
+  assert.equal(active.opacity, 1)
+
+  // 未传 edge.latest_change 时，仅所有可见标签都终止才淡化
+  const mixed = buildScene({
+    slice: { nodes, edges: [{ person_a: 'a', person_b: 'b', tags: [baseTag('engaged', 'end'), baseTag('ally', 'establish')] }] },
+    factions: [],
+    centerId: null,
+    egoId: null,
+    useFactionLayout: true,
+    focusSingle: false,
+  })
+  const mFocus = computeFocus(mixed, ctx), mLabels = placeLabels(mixed, ctx, mFocus)
+  assert.equal(edgeStyle(mixed.edges[0], mixed, ctx, mFocus, mLabels).opacity, 1)
 })

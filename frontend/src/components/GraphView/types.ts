@@ -1,6 +1,6 @@
 /** 图谱组件的对外 props / ref 句柄与内部共享类型（布局模式、镜头请求、视图切片、场景模型）。 */
 import type { Ref } from 'react'
-import type { GraphData, GraphEdge, GraphNode } from '../../api'
+import type { GraphData, GraphEdge, GraphNode, RelationChange } from '../../api'
 import type { Point } from './geometry'
 
 /**
@@ -96,6 +96,7 @@ export type SceneEdge = {
   path: Point[]
   /** 最强标签的硬度，决定线型 */
   hardness: Hardness
+  latestChange?: RelationChange | null
   /** 单章模式下有本章依据（加粗突出）；false 且单章 = 背景淡化 */
   inFocus: boolean
   labelText: string

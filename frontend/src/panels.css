@@ -141,7 +141,7 @@
   flex-wrap: wrap;
 }
 
-.side .sec h3 > span:not(.hsym):not(.tag-now):not(.tag-past) {
+.side .sec h3 > span:not(.hsym):not(.tag-now):not(.tag-past):not(.tag-change) {
   font-weight: 400;
   letter-spacing: 0;
 }
@@ -260,7 +260,8 @@
 }
 
 .tag-now,
-.tag-past {
+.tag-past,
+.tag-change {
   font-size: 10.5px;
   padding: 0 6px;
   border-radius: 99px;
@@ -279,6 +280,30 @@
   background: var(--panel-2);
   color: var(--muted);
   font-weight: 400;
+}
+
+.tag-change {
+  line-height: 1.6;
+}
+
+.chg-establish {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.chg-change {
+  background: var(--warn-soft);
+  color: color-mix(in srgb, var(--warn) 80%, var(--ink));
+}
+
+.chg-end {
+  background: var(--err-soft);
+  color: var(--err);
+}
+
+.chg-ongoing {
+  background: var(--panel-2);
+  color: var(--ink-2);
 }
 
 /* ── 头像与人物头部 ── */
@@ -466,6 +491,11 @@
   min-width: 0;
 }
 
+.rel-head:has(.tag-change) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
 .rel-head:hover,
 .rel.open .rel-head {
   background: var(--panel-2);
@@ -544,6 +574,46 @@
 }
 
 /* ── 连线详情 ── */
+.arc-timeline {
+  list-style: none;
+  margin: 0 0 0 4px;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--line-2);
+}
+
+.arc-timeline li {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
+.arc-timeline li + li {
+  margin-top: 12px;
+}
+
+.arc-timeline li::before {
+  content: '';
+  position: absolute;
+  top: 0.55em;
+  left: -16px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.arc-timeline p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ink-2);
+}
+
 .pair-arrow {
   color: var(--muted);
 }

@@ -1,7 +1,14 @@
-/** 侧栏人物相关的纯函数：关系硬度、章节短名、人名简称、势力色、按出场排序。 */
-import type { ChapterBrief, GraphData, GraphNode, GraphTag, Hardness } from '../api'
+/** 侧栏人物相关的纯函数：关系演化与硬度、章节短名、人名简称、势力色、按出场排序。 */
+import type { ChapterBrief, GraphData, GraphNode, GraphTag, Hardness, RelationChange } from '../api'
 import { factionColor } from '../factions'
 import { chapterShortNames } from '../chapterNames'
+
+export const CHANGE_BADGE: Record<RelationChange, { label: string; className: string }> = {
+  establish: { label: '确立', className: 'tag-change chg-establish' },
+  ongoing: { label: '延续', className: 'tag-change chg-ongoing' },
+  change: { label: '变化', className: 'tag-change chg-change' },
+  end: { label: '终止', className: 'tag-change chg-end' },
+}
 
 export const HARDNESS_ORDER: Hardness[] = ['hard', 'medium', 'soft']
 export const HARDNESS_LABEL: Record<Hardness, string> = { hard: '强', medium: '中', soft: '弱' }

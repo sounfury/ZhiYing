@@ -1,7 +1,14 @@
-/** 侧栏共用的人物小部件：势力色头像、线型符号、出场章节缩略条、人物列表行。 */
-import type { ChapterBrief, GraphData, GraphNode, Hardness } from '../api'
+/** 侧栏与图谱共用的小部件：关系演化徽章、势力色头像、线型符号、出场章节缩略条、人物列表行。 */
+import type { ChapterBrief, GraphData, GraphNode, Hardness, RelationChange } from '../api'
 import { IMPORTANCE_LABEL } from '../labels'
-import { nodeColor } from './personUtils'
+import { CHANGE_BADGE, nodeColor } from './personUtils'
+
+/** 仅时间线明细展示「延续」。 */
+export function ChangeBadge({ change, showOngoing }: { change?: RelationChange | null; showOngoing?: boolean }) {
+  if (!change || (change === 'ongoing' && !showOngoing)) return null
+  const badge = CHANGE_BADGE[change]
+  return <span className={badge.className}>{badge.label}</span>
+}
 
 /** 线型符号：硬实线 / 中虚线 / 软点线，与图上一致 */
 export function HardnessSymbol({ hardness }: { hardness: Hardness }) {

@@ -1,4 +1,6 @@
 /** ZhiYing 后端客户端（经 Vite 代理到 Kotlin 后端 :8080）；新旧接口差异在本文件内转换，组件沿用原类型。 */
+import { toChapterLedger } from './ledgerAdapter'
+export { toChapterLedger } from './ledgerAdapter'
 
 /** 接口地址带上部署前缀（如 pi web 预览挂在 /preview/ 下）；前缀为 / 时原样返回 */
 export function apiUrl(path: string): string {
@@ -55,6 +57,17 @@ export type RelationDescriptor = {
   object_role: string
 }
 
+export type RelationChange = 'establish' | 'ongoing' | 'change' | 'end'
+
+export type GraphTimelinePoint = {
+  chapter_id: number
+  type_id: string
+  type_name: string
+  term: string
+  change: RelationChange
+  note: string
+}
+
 export type GraphTag = RelationDescriptor & {
   key: string
   predicate: string | null
@@ -68,12 +81,16 @@ export type GraphTag = RelationDescriptor & {
   source_person_id?: string
   /** 该关系有聚焦章节的依据（仅章节聚焦响应带；旧数据缺省） */
   in_focus_chapter?: boolean
+  latest_change?: RelationChange | null
+  focus_change?: RelationChange | null
 }
 
 export type GraphEdge = {
   person_a: string
   person_b: string
   tags: GraphTag[]
+  latest_change?: RelationChange | null
+  timeline?: GraphTimelinePoint[]
 }
 
 export type GraphNode = {
@@ -518,8 +535,9 @@ export type LedgerEvidence = {
   note: string
 }
 
-export type LedgerRelation = RelationDescriptor & {
+export type ChapterRelation = RelationDescriptor & {
   relation_id: string
+  change?: RelationChange
   raw_relation: string
   predicate: string | null
   status: 'pending' | 'confirmed' | 'rejected'
@@ -529,11 +547,15 @@ export type LedgerRelation = RelationDescriptor & {
   evidence: LedgerEvidence
 }
 
+export type LedgerRelation = ChapterRelation
+
 export type LedgerPerson = {
   person_id: string
   aliases_in_chapter: string[]
   /** 本章内的称呼（新人物尚无全书 ID 时用于显示） */
   name?: string
+  /** 是否已映射到全书人物（未映射时仅展示，禁用图谱定位） */
+  mapped?: boolean
 }
 
 export type LedgerEvent = {
@@ -546,7 +568,7 @@ export type ChapterLedger = {
   warnings?: string[]
   chapter_id: number
   persons: LedgerPerson[]
-  relations: LedgerRelation[]
+  relations: ChapterRelation[]
   events: LedgerEvent[]
   summary: string
 }
@@ -556,13 +578,13 @@ type ExtractionEvidence = { note: string; quotes: { text: string }[] }
 type ProposedType = {
   name: string
   definition: string
-  hardness: string
-  directed: boolean
+  hardness: string | null
+  directed: boolean | null
   source_role: string | null
   target_role: string | null
 }
 
-type ExtractionResponse = {
+export type ExtractionResponse = {
   chapter_id: number
   analysis_status: 'complete' | 'partial'
   warnings: string[]
@@ -573,6 +595,7 @@ type ExtractionResponse = {
     source: string
     target: string
     type: { type_id?: string; new_type?: ProposedType }
+    change?: RelationChange
     description: string
     evidence: ExtractionEvidence[]
     verdict: 'supported' | 'undetermined' | 'refuted'
@@ -581,54 +604,13 @@ type ExtractionResponse = {
   interactions: { participants: string[]; description: string }[]
 }
 
-const HARDNESS_LABEL: Record<string, string> = { hard: '硬关系', medium: '中关系', soft: '软关系' }
-
 /** 单章抽取结果，转换成账本面板的结构；人物 ID 用已绑定的全书 ID，新人物用章内编号。 */
 export async function getChapterLedger(bookId: string, chapterId: number): Promise<ChapterLedger> {
   const [x, types] = await Promise.all([
     request<ExtractionResponse>(`/api/books/${bookId}/chapters/${chapterId}/result`),
     getRelationTypes(bookId).catch(() => [] as RelationTypeMeta[]),
   ])
-  const typeById = new Map(types.map((t) => [t.predicate, t]))
-  const idOf = new Map(x.persons.map((p) => [p.local_id, p.existing_person_id ?? p.local_id]))
-  const pid = (local: string) => idOf.get(local) ?? local
-  return {
-    analysis_status: x.analysis_status,
-    warnings: x.warnings,
-    chapter_id: x.chapter_id,
-    summary: x.summary,
-    persons: x.persons.map((p) => ({
-      person_id: pid(p.local_id),
-      name: p.names[0]?.name ?? p.local_id,
-      aliases_in_chapter: p.names.slice(1).map((n) => n.name),
-    })),
-    relations: x.relations.map((r) => {
-      const known = r.type.type_id ? typeById.get(r.type.type_id) : undefined
-      const proposed = r.type.new_type
-      const ev = r.evidence[0]
-      return {
-        relation_id: r.id,
-        raw_relation: r.description,
-        predicate: r.type.type_id ?? null,
-        status: r.verdict === 'supported' ? 'confirmed' : r.verdict === 'refuted' ? 'rejected' : 'pending',
-        verification_reason: r.assessment_basis,
-        person_a: pid(r.source),
-        person_b: pid(r.target),
-        label: known?.label ?? proposed?.name ?? r.type.type_id ?? '',
-        category: known?.category ?? HARDNESS_LABEL[proposed?.hardness ?? ''] ?? '',
-        definition: known?.definition ?? proposed?.definition ?? '',
-        directed: known?.directed ?? proposed?.directed ?? false,
-        subject_role: known?.subject_role ?? proposed?.source_role ?? '',
-        object_role: known?.object_role ?? proposed?.target_role ?? '',
-        evidence: {
-          chapter_id: x.chapter_id,
-          quote: ev?.quotes.map((q) => q.text).join('……') ?? '',
-          note: ev?.note ?? '',
-        },
-      }
-    }),
-    events: x.interactions.map((i) => ({ description: i.description, persons: i.participants.map(pid) })),
-  }
+  return toChapterLedger(x, types)
 }
 
 /** 单章重跑（异步，返回 202 与任务 ID）；进度与终态走同一条 SSE，由 useAnalysis 订阅。 */

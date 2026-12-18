@@ -7,6 +7,7 @@ import type { GraphFaction, GraphNode } from '../../api'
 import { factionColor, UNASSIGNED_FACTION_ID } from '../../factions'
 import { FeedbackButton } from '../../feedback/FeedbackButton'
 import { edgeDirection } from '../../relationDirection'
+import { ChangeBadge } from '../PersonParts'
 import { edgeHardness, tagHardness } from './layout'
 import type { HoverInfo } from './useGraphInstance'
 
@@ -137,6 +138,7 @@ export function HoverCard({
               <li key={t.key}>
                 <span className={`hsym ${tagHardness(t)}`} />
                 {t.label}
+                <ChangeBadge change={t.focus_change ?? t.latest_change} />
                 {t.in_focus_chapter && <em>本章</em>}
               </li>
             ))}

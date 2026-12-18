@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test:graph": "node scripts/test-graph.cjs",
+    "benchmark:graph": "node scripts/benchmark-graph.cjs",
     "preview": "vite preview"
   },
   "dependencies": {

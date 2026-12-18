@@ -25,8 +25,8 @@ interface AnalysisProgressProps {
   onDismiss: () => void
 }
 
-/** 阶段步骤条：后端 phase → 第几步（preparing 视同读章前） */
-const STEPS = ['读章', '后处理', '团体归纳', '发布']
+/** 阶段步骤条：后端 phase → 第几步（preparing 视同抽取前） */
+const STEPS = ['分块抽取', '身份归并', '势力归纳', '发布']
 const STEP_OF_PHASE: Record<string, number> = {
   preparing: 0,
   reading: 0,
@@ -321,7 +321,10 @@ export function AnalysisProgress({
           <Usage task={task} seconds={seconds} live />
         </div>
         {phase === 'post_processing' && (
-          <p className="phint">后处理：身份消歧 → 类型归一 → 补查 → 兜底 → 全书简介</p>
+          <p className="phint">正在合并同一人物的不同称呼，梳理人物关系的演变。</p>
+        )}
+        {phase === 'inducing_affiliations' && (
+          <p className="phint">正在根据人物关系和事件，归纳全书的势力及其成员。</p>
         )}
         <div className="pactions">
           <button type="button" className="btn" onClick={onStop} disabled={analysis.stopping || !task}>

@@ -541,6 +541,24 @@ function castWithTwins(slice: GraphSlice, factions: GraphFaction[], egoId: strin
   }
 }
 
+/** 边未给演化状态时取最强标签，同一硬度优先展示分高的关系。 */
+function strongestTag(edge: GraphEdge): GraphTag | undefined {
+  const hardness = edgeHardness(edge)
+  let best: GraphTag | undefined
+  for (const tag of edge.tags) {
+    if (tagHardness(tag) === hardness && (!best || tag.display_score > best.display_score)) best = tag
+  }
+  return best
+}
+
+/** 边未给演化状态时按可见标签推断：所有可见标签均已终止才判为终止，否则从仍有效标签里取最强。 */
+function edgeLatestChange(edge: GraphEdge): GraphTag['latest_change'] {
+  if (edge.latest_change !== undefined) return edge.latest_change
+  if (edge.tags.length > 0 && edge.tags.every((t) => t.latest_change === 'end')) return 'end'
+  const active = edge.tags.filter((t) => t.latest_change !== 'end')
+  return strongestTag(active.length > 0 ? { ...edge, tags: active } : edge)?.latest_change
+}
+
 /** 连线文字：单章优先列本章依据的标签；最多两个，多的记 +N */
 function edgeLabelText(edge: GraphEdge, focusSingle: boolean): string {
   let tags = [...edge.tags]
@@ -597,6 +615,7 @@ export function buildScene(opts: {
     controlPoints: [],
     path: [],
     hardness: edgeHardness(e),
+    latestChange: edgeLatestChange(e),
     inFocus: e.tags.some((t) => t.in_focus_chapter),
     labelText: edgeLabelText(e, focusSingle),
     spoke: !cast && (e.person_a === centerId || e.person_b === centerId),
