@@ -91,8 +91,8 @@ function collectKinLinks(edges: GraphEdge[], allowed?: Set<string>): KinLink[] {
       let to: string
       if (rule.delta > 0 || rule.orderedSibling) {
         // 旧数据若没有规范主语，不能用人物 ID 的排序猜测亲子方向。
-        if (tag.source_person_id !== edge.person_a && tag.source_person_id !== edge.person_b) continue
-        from = tag.source_person_id
+        if (tag.canonical_source_person_id !== edge.person_a && tag.canonical_source_person_id !== edge.person_b) continue
+        from = tag.canonical_source_person_id
         to = from === edge.person_a ? edge.person_b : edge.person_a
       } else {
         ;[from, to] = edge.person_a < edge.person_b ? [edge.person_a, edge.person_b] : [edge.person_b, edge.person_a]

@@ -79,6 +79,8 @@ export type GraphTag = RelationDescriptor & {
   display_score: number
   /** 硬度档；旧数据缺省时按 category 推断 */
   hardness?: Hardness
+  /** 规范关系的源端（如亲子中的父母），不随展示称谓切换。 */
+  canonical_source_person_id?: string
   /** 有向关系的主语一方（subject_role 指它） */
   source_person_id?: string
   /** 该关系有聚焦章节的依据（仅章节聚焦响应带；旧数据缺省） */

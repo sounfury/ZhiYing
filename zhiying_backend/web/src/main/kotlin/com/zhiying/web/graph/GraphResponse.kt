@@ -55,6 +55,8 @@ data class TagResponse(
     @JsonProperty("chapter_ids") val chapterIds: List<Int>,
     val evidences: List<EvidenceResponse>,
     @JsonProperty("display_score") val displayScore: Double,
+    /** 规范关系的源端，不随展示称谓反转。 */
+    @JsonProperty("canonical_source_person_id") val canonicalSourcePersonId: String,
     @JsonProperty("source_person_id") val sourcePersonId: String,
     @JsonProperty("target_person_id") val targetPersonId: String,
     @JsonProperty("in_focus_chapter") val inFocusChapter: Boolean,
@@ -84,6 +86,7 @@ data class TagResponse(
                 chapterIds = chapterIds,
                 evidences = l.evidence.map { EvidenceResponse.from(it, number) },
                 displayScore = l.score,
+                canonicalSourcePersonId = l.key.first.value,
                 sourcePersonId = l.from.value,
                 targetPersonId = l.to.value,
                 latestChange = l.latestChange?.name?.lowercase(),

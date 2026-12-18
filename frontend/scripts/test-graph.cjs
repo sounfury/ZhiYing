@@ -292,6 +292,7 @@ function kinEdge(a, b, specs) {
       evidences: [],
       display_score: s.score ?? 30,
       source_person_id: s.source ?? a,
+      canonical_source_person_id: s.canonical ?? s.source ?? a,
     })),
   }
 }
@@ -523,7 +524,7 @@ test('以规范主语判断方向，不能从同名、未知关系或共同子�
   assert.ok(scene.edges.some(e => e.genealogyKind === 'adoptive'))
   assert.ok(!scene.edges.some(e => e.genealogyKind === 'spouse'))
   assert.deepEqual(new Set(scene.genealogy.lineageOf.a.nodes), new Set(['a', 'c']))
-  delete edges[0].tags[0].source_person_id
+  delete edges[0].tags[0].canonical_source_person_id
   assert.deepEqual(extractFamilies(data), [])
 })
 
@@ -545,4 +546,22 @@ test('局部排布按主成员计入一半边界，七代宗族仅提示专视�
   const parsed = readBookLink(new URL(link).search)
   assert.equal(parsed.family, 'all')
   assert.deepEqual(parsed.chapterFocus, range)
+})
+
+
+test('展示称谓为儿子、妹妹时按规范关系键排代和长幼，保留原图箭头', () => {
+  const nodes = ['father', 'brother', 'sister', 'child'].map(id => kinPerson(id, id))
+  const edges = [
+    kinEdge('brother', 'father', [{ predicate: 'parent_of', label: '儿子', directed: true, canonical: 'father' }]),
+    kinEdge('father', 'sister', [{ predicate: 'parent_of', label: '女儿', directed: true, source: 'sister', canonical: 'father' }]),
+    kinEdge('sister', 'brother', [{ predicate: 'elder_sibling_of', label: '妹妹', directed: true, canonical: 'brother' }]),
+    kinEdge('child', 'sister', [{ predicate: 'parent_of', label: '儿子', directed: true, canonical: 'sister' }]),
+  ]
+  const data = { nodes, edges, factions: [] }
+  const [family] = extractFamilies(data)
+  assert.deepEqual(family.generationOf, { father: 0, brother: 1, sister: 1, child: 2 })
+  const scene = buildGenealogyScene({ data, selection: family.id, showNonKin: false, focusSingle: false })
+  const x = id => scene.nodes.find(n => n.id === id).x
+  assert.ok(x('brother') < x('sister'))
+  assert.equal(edges[0].tags[0].source_person_id, 'brother')
 })
