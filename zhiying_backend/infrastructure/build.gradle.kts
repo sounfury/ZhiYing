@@ -24,4 +24,10 @@ dependencies {
     implementation(libs.sqlite.jdbc)
     // EPUB 内的 XHTML 解析
     implementation(libs.jsoup)
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+tasks.test {
+    useJUnitPlatform()
 }

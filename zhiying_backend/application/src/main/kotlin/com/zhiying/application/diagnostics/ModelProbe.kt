@@ -19,15 +19,12 @@ enum class ThinkingMode {
     DISABLED,
 }
 
-/** 分析依赖的模型协议，逐项探测。 */
+/** 分析依赖的模型协议，并行探测。 */
 enum class ProbeCheck {
-    /** 普通对话往返。 */
+    /** 普通对话往返与思考开关检查。 */
     CHAT,
 
-    /** 工具调用往返：章阅读 Agent 依赖它读原文、提交观察。 */
-    TOOL_CALL,
-
-    /** 结构化输出：身份歧义、类型归一等定向判断依赖它。 */
+    /** 结构化 JSON 输出：读章抽取、实体归并、关系调和与势力归纳均依赖它。 */
     STRUCTURED_OUTPUT,
 }
 

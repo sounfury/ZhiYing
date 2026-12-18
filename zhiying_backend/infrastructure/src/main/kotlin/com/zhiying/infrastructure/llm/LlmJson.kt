@@ -20,4 +20,18 @@ internal object LlmJson {
 
     /** 把对象序列化为 JSON 文本，用作工具返回值。 */
     fun write(value: Any): String = mapper.writeValueAsString(value)
+
+    /** 剥离可能的代码块围栏并提取最外层 JSON 对象文本；不含对象边界时返回 null。 */
+    fun extractJsonObject(raw: String): String? {
+        val trimmed =
+            raw
+                .trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+        val start = trimmed.indexOf('{')
+        val end = trimmed.lastIndexOf('}')
+        return if (start >= 0 && end > start) trimmed.substring(start, end + 1) else null
+    }
 }

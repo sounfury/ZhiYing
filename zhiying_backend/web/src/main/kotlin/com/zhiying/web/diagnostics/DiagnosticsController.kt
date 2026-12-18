@@ -23,7 +23,7 @@ class DiagnosticsController(
     private val diagnostics: ModelDiagnostics,
 ) {
     /**
-     * 探测模型接入：依次检查对话、工具调用与结构化输出，每项都会真实调用模型并产生费用。
+     * 探测模型接入：并行检查对话与结构化输出，每项都会真实调用模型并产生费用。
      * 全部通过返回 200；任一项失败返回 502，响应体同样是完整报告；thinking 取值非法时返回 INVALID_ARGUMENT。
      */
     @GetMapping("/model")

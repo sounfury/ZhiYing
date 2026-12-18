@@ -86,6 +86,7 @@ sealed interface InvokeResult {
 class ModelInvoker(
     private val providers: ProviderChatModels,
     private val properties: ZhiYingProperties,
+    private val thinking: ThinkingProtocol,
 ) {
     private val policy = properties.modelCall
     private val permits = Semaphore(policy.maxConcurrentRequests)
@@ -108,10 +109,12 @@ class ModelInvoker(
             } catch (e: Exception) {
                 return InvokeResult.Failed(ModelFailure.AUTHENTICATION, e.message ?: "模型服务商不可用")
             }
-        val prompt = Prompt(messages, optionsOf(spec, provider))
+        val wires = thinking.candidates(provider, spec.model, spec.thinking)
+        var wireIdx = 0
+        var prompt = Prompt(messages, optionsOf(spec, wires[wireIdx]))
         var retries = 0
         while (true) {
-            // 流程：先快速检查取消 → 获取并发许可 → 拿到许可后再次检查取消再预占预算并发送 → 退避在许可外进行
+            // 流程：先快速检查取消 → 获取并发许可 → 拿到许可后再次检查取消再预占预算并发送 → 思考参数被拒立刻降级，其余可重试失败在许可外退避
             if (control.cancel.isCancelled()) return InvokeResult.Failed(ModelFailure.CANCELLED, "任务已取消")
             val attempt = attemptOnce(provider, prompt, control, meter)
             if (attempt is Attempt.Ok) {
@@ -121,6 +124,12 @@ class ModelInvoker(
                 return InvokeResult.Reply(attempt.response)
             }
             val failed = attempt as Attempt.Err
+            if (canDowngradeThinking(failed, wires, wireIdx)) {
+                thinking.markUnfit(provider, spec.model, spec.thinking, wires[wireIdx])
+                wireIdx++
+                prompt = Prompt(messages, optionsOf(spec, wires[wireIdx]))
+                continue
+            }
             if (failed.failure !in RETRYABLE || retries >= policy.maxRetries) {
                 return InvokeResult.Failed(failed.failure, failed.message)
             }
@@ -128,6 +137,12 @@ class ModelInvoker(
             if (!sleepBackoff(retries, control)) return InvokeResult.Failed(ModelFailure.CANCELLED, "重试等待期间已取消")
         }
     }
+
+    private fun canDowngradeThinking(
+        failed: Attempt.Err,
+        wires: List<ThinkingWire>,
+        wireIdx: Int,
+    ): Boolean = failed.error != null && wireIdx + 1 < wires.size && thinking.isParamRejection(failed.error, wires[wireIdx])
 
     /** 在并发许可内先重检取消并预留预算，再发一次请求，避免取消后等待许可的线程真正发出模型请求。 */
     private fun attemptOnce(
@@ -152,7 +167,7 @@ class ModelInvoker(
                 Attempt.Ok(provider.chatModel.call(prompt))
             }
         } catch (e: Exception) {
-            Attempt.Err(classifyFailure(e), e.message ?: e.javaClass.name)
+            Attempt.Err(classifyFailure(e), e.message ?: e.javaClass.name, e)
         } finally {
             permits.release()
         }
@@ -176,10 +191,10 @@ class ModelInvoker(
         return !control.cancel.isCancelled()
     }
 
-    /** 由任务快照构造选项，携带工具定义，工具由调用方执行。 */
+    /** 由任务快照与选定思考协议构造选项，携带工具定义，工具由调用方执行。 */
     private fun optionsOf(
         spec: CallSpec,
-        provider: ProviderModel,
+        wire: ThinkingWire,
     ): OpenAiChatOptions {
         val builder =
             OpenAiChatOptions
@@ -187,7 +202,7 @@ class ModelInvoker(
                 .model(spec.model)
                 .temperature(policy.temperature)
                 .timeout(policy.timeout)
-                .extraBody(providers.thinkingBody(provider.thinkingStyle, spec.thinking))
+        thinking.apply(builder, wire, spec.thinking)
         if (spec.tools.isNotEmpty()) builder.toolCallbacks(spec.tools)
         return builder.build()
     }
@@ -204,6 +219,7 @@ class ModelInvoker(
         data class Err(
             val failure: ModelFailure,
             val message: String,
+            val error: Throwable? = null,
         ) : Attempt
     }
 

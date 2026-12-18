@@ -8,26 +8,24 @@ import com.zhiying.application.diagnostics.ModelTarget
 import com.zhiying.application.diagnostics.ProbeCheck
 import com.zhiying.application.diagnostics.ThinkingMode
 import com.zhiying.application.diagnostics.TokenUsage
+import com.zhiying.application.error.AppException
+import com.zhiying.infrastructure.config.ZhiYingProperties
 import org.springframework.ai.chat.model.ChatResponse
 import org.springframework.ai.chat.prompt.Prompt
-import org.springframework.ai.converter.BeanOutputConverter
-import org.springframework.ai.model.tool.ToolCallingManager
 import org.springframework.ai.openai.OpenAiChatOptions
-import org.springframework.ai.support.ToolCallbacks
-import org.springframework.ai.tool.ToolCallback
-import org.springframework.ai.tool.annotation.Tool
 import org.springframework.stereotype.Component
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 基于 Spring AI OpenAI 兼容协议的模型探针。
  *
- * 每项检查只验证一种协议能力，结果只看回复是否符合预期，不做任何业务判断。
+ * 每项检查只验证一种 V2 实际依赖的协议能力，结果只看回复是否符合预期，不做任何业务判断。
  */
 @Component
 class SpringAiModelProbe(
     private val providers: ProviderChatModels,
+    private val properties: ZhiYingProperties,
+    private val thinking: ThinkingProtocol,
 ) : ModelProbe {
     /** 当前探测目标。 */
     override fun target(
@@ -35,7 +33,7 @@ class SpringAiModelProbe(
         model: String,
     ) = ModelTarget(provider, model)
 
-    /** 执行一项检查；任何调用异常都归类为执行失败，不向上抛出。 */
+    /** 执行一项检查；服务商配置异常向上抛出，其余模型调用异常归类为执行失败。 */
     override fun run(
         check: ProbeCheck,
         thinking: ThinkingMode,
@@ -46,9 +44,10 @@ class SpringAiModelProbe(
             val target = Target(providers.of(provider), thinking, model)
             when (check) {
                 ProbeCheck.CHAT -> chat(target)
-                ProbeCheck.TOOL_CALL -> toolCall(target)
                 ProbeCheck.STRUCTURED_OUTPUT -> structuredOutput(target)
             }
+        } catch (e: AppException) {
+            throw e
         } catch (e: Exception) {
             val failure = classifyFailure(e)
             CheckOutcome.Failed(failure, "模型连接检查失败（${failure.name}）")
@@ -57,30 +56,26 @@ class SpringAiModelProbe(
     /** 普通对话：要求模型原样复述一段随机校验码（与回复语言无关，避免被意译）。 */
     private fun chat(target: Target): CheckOutcome {
         val code = newProbeCode()
-        val response = request(target, "原样回复这段校验码，不要添加其他内容：$code")
-        val reply = replyOf(response)
-        return expect(code in reply, "回复：$reply", response)
+        val result = request(target, "原样回复这段校验码，不要添加其他内容：$code")
+        val reply = replyOf(result.response)
+        return expect(code in reply, "回复：${preview(reply)}", result)
     }
 
-    /** 工具调用：模型必须调用校验码工具，并在最终回复中带回工具返回的校验码。 */
-    private fun toolCall(target: Target): CheckOutcome {
-        val tool = ProbeCodeTool(newProbeCode())
-        val response =
-            request(
-                target,
-                "先调用 probe_code 工具取得校验码，然后只回复这个校验码。",
-                ToolCallbacks.from(tool).toList(),
-            )
-        val reply = replyOf(response)
-        return expect(tool.calls > 0 && tool.code in reply, "工具调用 ${tool.calls} 次，回复：$reply", response)
-    }
-
-    /** 结构化输出：回复必须能解析为指定结构，且计算结果正确。 */
+    /** 结构化输出：按 V2 同款紧凑 JSON 指令与宽松提取校验回复结构及随机校验码。 */
     private fun structuredOutput(target: Target): CheckOutcome {
-        val converter = BeanOutputConverter(ArithmeticAnswer::class.java, LlmJson.mapper)
-        val response = request(target, "计算 17 加 25，给出结果数字与它的中文读法。\n\n${converter.format}")
-        val answer = converter.convert(replyOf(response))
-        return expect(answer.sum == 42, "解析结果：$answer", response)
+        val code = newProbeCode()
+        val result = request(target, "只返回一个 JSON 对象，不要包含其他文字：{\"code\":\"$code\",\"ok\":true}")
+        val reply = replyOf(result.response)
+        val json =
+            LlmJson.extractJsonObject(reply)
+                ?: return CheckOutcome.Failed(ModelFailure.UNEXPECTED_REPLY, "回复不是有效 JSON：${preview(reply)}")
+        val answer =
+            try {
+                LlmJson.mapper.readValue(json, ProbeJsonAnswer::class.java)
+            } catch (_: Exception) {
+                return CheckOutcome.Failed(ModelFailure.UNEXPECTED_REPLY, "JSON 解析失败：${preview(reply)}")
+            }
+        return expect(answer.code == code && answer.ok == true, "解析结果：$answer", result)
     }
 
     /** 一次探测的服务商、思考模式与模型。 */
@@ -90,25 +85,51 @@ class SpringAiModelProbe(
         val model: String,
     )
 
-    /** 按服务商写法设置思考参数，执行工具并回传完整消息，再取得最终回复。 */
+    private class ProbeCallResult(
+        val response: ChatResponse,
+        val wire: ThinkingWire,
+        val downgraded: Boolean,
+    )
+
+    /** 按思考协议候选链发探测请求；上游 400/422 拒绝思考参数时记录 unfit 并自动降级。 */
     private fun request(
         target: Target,
         user: String,
-        tools: List<ToolCallback> = emptyList(),
+    ): ProbeCallResult {
+        if (target.thinking == ThinkingMode.DEFAULT) {
+            return ProbeCallResult(callOnce(target, user, ThinkingWire.NONE, false), ThinkingWire.NONE, false)
+        }
+        val enabled = target.thinking == ThinkingMode.ENABLED
+        val wires = thinking.candidates(target.provider, target.model, enabled)
+        for (idx in wires.indices) {
+            val wire = wires[idx]
+            try {
+                return ProbeCallResult(callOnce(target, user, wire, enabled), wire, idx > 0)
+            } catch (e: Exception) {
+                if (idx + 1 < wires.size && thinking.isParamRejection(e, wire)) {
+                    thinking.markUnfit(target.provider, target.model, enabled, wire)
+                    continue
+                }
+                throw e
+            }
+        }
+        error("思考协议候选链不能为空")
+    }
+
+    private fun callOnce(
+        target: Target,
+        user: String,
+        wire: ThinkingWire,
+        enabled: Boolean,
     ): ChatResponse {
-        val options = OpenAiChatOptions.builder().model(target.model).toolCallbacks(tools)
-        if (target.thinking != ThinkingMode.DEFAULT) {
-            options.extraBody(providers.thinkingBody(target.provider.thinkingStyle, target.thinking == ThinkingMode.ENABLED))
-        }
-        var prompt = Prompt(user, options.build())
-        var response = target.provider.chatModel.call(prompt)
-        val manager = ToolCallingManager.builder().build()
-        while (response.hasToolCalls()) {
-            val result = manager.executeToolCalls(prompt, response)
-            prompt = Prompt(result.conversationHistory(), prompt.options)
-            response = target.provider.chatModel.call(prompt)
-        }
-        return response
+        val options =
+            OpenAiChatOptions
+                .builder()
+                .model(target.model)
+                .temperature(properties.modelCall.temperature)
+                .timeout(properties.modelCall.probeTimeout)
+        thinking.apply(options, wire, enabled)
+        return target.provider.chatModel.call(Prompt(user, options.build()))
     }
 
     /** 生成一次探测用的随机校验码。 */
@@ -123,14 +144,19 @@ class SpringAiModelProbe(
             .orEmpty()
             .trim()
 
-    /** 满足预期时记为通过并附用量与是否返回思考内容，否则记为回复不符合预期。 */
+    /** 截断过长的模型原文，避免诊断详情膨胀。 */
+    private fun preview(text: String): String =
+        if (text.length > MAX_DETAIL_CHARS) text.take(MAX_DETAIL_CHARS) + "…" else text
+
+    /** 满足预期时记为通过并附思考协议、用量与是否返回思考内容，否则记为回复不符合预期。 */
     private fun expect(
         satisfied: Boolean,
         detail: String,
-        response: ChatResponse?,
+        result: ProbeCallResult,
     ): CheckOutcome =
         if (satisfied) {
-            CheckOutcome.Passed("$detail；${reasoningNote(response)}", usageOf(response))
+            val wireNote = if (result.downgraded) "协议：${result.wire.label}（自动降级）" else "协议：${result.wire.label}"
+            CheckOutcome.Passed("$detail；$wireNote；${reasoningNote(result.response)}", usageOf(result.response))
         } else {
             CheckOutcome.Failed(ModelFailure.UNEXPECTED_REPLY, detail)
         }
@@ -152,27 +178,14 @@ class SpringAiModelProbe(
         response?.metadata?.usage?.let {
             TokenUsage(it.promptTokens, it.completionTokens, it.totalTokens)
         }
-}
 
-/** 探测用工具：返回本次探测生成的校验码，并记录被调用次数。 */
-class ProbeCodeTool(
-    val code: String,
-) {
-    private val counter = AtomicInteger()
-
-    /** 已被调用的次数。 */
-    val calls: Int get() = counter.get()
-
-    /** 返回本次探测的校验码。 */
-    @Tool(name = "probe_code", description = "返回本次连通性探测的校验码")
-    fun probeCode(): String {
-        counter.incrementAndGet()
-        return code
+    private companion object {
+        const val MAX_DETAIL_CHARS = 120
     }
 }
 
 /** 结构化输出探测的目标结构。 */
-data class ArithmeticAnswer(
-    val sum: Int,
-    val reading: String,
+data class ProbeJsonAnswer(
+    val code: String? = null,
+    val ok: Boolean? = null,
 )

@@ -4,6 +4,9 @@ package com.zhiying.application.diagnostics
 import com.zhiying.application.error.AppException
 import com.zhiying.application.error.ErrorCode
 import org.springframework.stereotype.Service
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import kotlin.time.Duration
 import kotlin.time.measureTimedValue
 
@@ -25,15 +28,15 @@ data class ModelProbeReport(
 }
 
 /**
- * 模型接入诊断：按顺序执行全部协议检查并汇总报告。
+ * 模型接入诊断：并行执行全部协议检查并汇总报告。
  *
- * 副作用：每项检查向模型服务发一次真实请求（工具调用检查可能多轮）；某项失败不影响后续检查。
+ * 副作用：每项检查向模型服务发一次真实请求；某项失败不影响其余检查。
  */
 @Service
 class ModelDiagnostics(
     private val probe: ModelProbe,
 ) {
-    /** 以指定思考模式执行全部检查。 */
+    /** 以指定思考模式并行执行全部检查，返回顺序与 [ProbeCheck.entries] 一致。 */
     fun run(
         thinking: ThinkingMode,
         provider: String,
@@ -41,10 +44,23 @@ class ModelDiagnostics(
     ): ModelProbeReport {
         if (provider.isBlank() || model.isBlank()) throw AppException(ErrorCode.INVALID_ARGUMENT, "服务商与模型名必填")
         val results =
-            ProbeCheck.entries.map { check ->
-                val (outcome, elapsed) = measureTimedValue { probe.run(check, thinking, provider, model) }
-                CheckResult(check, outcome, elapsed)
+            Executors.newVirtualThreadPerTaskExecutor().use { executor ->
+                val futures =
+                    ProbeCheck.entries.map { check ->
+                        executor.submit<CheckResult> {
+                            val (outcome, elapsed) = measureTimedValue { probe.run(check, thinking, provider, model) }
+                            CheckResult(check, outcome, elapsed)
+                        }
+                    }
+                futures.map(::awaitResult)
             }
         return ModelProbeReport(probe.target(provider, model), thinking, results)
     }
+
+    private fun awaitResult(future: Future<CheckResult>): CheckResult =
+        try {
+            future.get()
+        } catch (e: ExecutionException) {
+            throw (e.cause ?: e)
+        }
 }

@@ -457,25 +457,12 @@ class SpringAiV2Engine(
     }
 
     private fun parseJsonTree(raw: String): JsonNode? {
-        val cleaned = extractJsonObject(raw) ?: return null
+        val cleaned = LlmJson.extractJsonObject(raw) ?: return null
         return try {
             LlmJson.toolMapper.readTree(cleaned)?.takeIf { it.isObject }
         } catch (_: Exception) {
             null
         }
-    }
-
-    private fun extractJsonObject(raw: String): String? {
-        val trimmed =
-            raw
-                .trim()
-                .removePrefix("```json")
-                .removePrefix("```")
-                .removeSuffix("```")
-                .trim()
-        val start = trimmed.indexOf('{')
-        val end = trimmed.lastIndexOf('}')
-        return if (start >= 0 && end > start) trimmed.substring(start, end + 1) else null
     }
 
     private fun parseNameKind(raw: String?): LocalNameKind =

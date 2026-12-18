@@ -152,12 +152,14 @@ class ZhiYingConfiguration
 /**
  * 模型调用执行政策（对应 `zhiying.model-call.*`），所有调用点共用；SDK 自带重试已关闭，重试只在这里发生。
  *
- * 入参：[timeout] 单次请求超时；[maxRetries] 失败后最多重试次数（仅限限流、超时、网络、服务端错误）；
+ * 入参：[timeout] 单次请求超时；[probeTimeout] 后台连接探测单次超时；
+ * [maxRetries] 失败后最多重试次数（仅限限流、超时、网络、服务端错误）；
  * [retryBaseDelay]、[retryMaxDelay] 指数退避的起始与上限；[maxConcurrentRequests] 全局同时在途的请求数；
  * [temperature] 采样温度。
  */
 data class ModelCallProperties(
     val timeout: Duration = Duration.ofSeconds(120),
+    val probeTimeout: Duration = Duration.ofSeconds(30),
     val maxRetries: Int = 2,
     val retryBaseDelay: Duration = Duration.ofMillis(500),
     val retryMaxDelay: Duration = Duration.ofSeconds(8),
@@ -166,6 +168,7 @@ data class ModelCallProperties(
 ) {
     init {
         require(!timeout.isNegative && !timeout.isZero) { "zhiying.model-call.timeout 必须为正" }
+        require(!probeTimeout.isNegative && !probeTimeout.isZero) { "zhiying.model-call.probe-timeout 必须为正" }
         require(maxRetries >= 0) { "zhiying.model-call.max-retries 不能为负" }
         require(maxConcurrentRequests >= 1) { "zhiying.model-call.max-concurrent-requests 至少为 1" }
     }
