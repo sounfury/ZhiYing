@@ -50,9 +50,9 @@ sealed interface ChapterInclusion {
             listOf(
                 Regex("目录|contents", RegexOption.IGNORE_CASE) to ExclusionReason.TABLE_OF_CONTENTS,
                 Regex("版权|出版说明|copyright|acknowledg", RegexOption.IGNORE_CASE) to ExclusionReason.COPYRIGHT,
-                Regex("导读|序言|前言|译序|再版序|文前辅文|preface|foreword|translator'?s\\s+note", RegexOption.IGNORE_CASE)
+                Regex("导读|序言|自序|前言|译序|再版序|文前辅文|作者的话|译者的话|致读者|preface|foreword|(?:author|translator)'?s\\s+note", RegexOption.IGNORE_CASE)
                     to ExclusionReason.FRONT_MATTER,
-                Regex("年表|大事记|附录|注释|参考文献|chronology|appendix", RegexOption.IGNORE_CASE)
+                Regex("年表|大事记|附录|注释|参考文献|人物表|角色表|chronology|appendix|cast\\s+of\\s+characters|character\\s+list", RegexOption.IGNORE_CASE)
                     to ExclusionReason.APPENDIX,
                 Regex("译后记|后记|^跋$|跋言|作者简介") to ExclusionReason.BACK_MATTER,
             )
