@@ -260,29 +260,77 @@ function assignGenerations(memberIds: string[], links: KinLink[]): GenerationRes
   const genOf = new Map<string, number>()
   for (const id of memberIds) genOf.set(id, Math.round(vals.get(id) ?? 0))
 
-  // 5. 强不变量兜底：确保所有无环 parental 边严格满足 gen[child] >= gen[parent] + 1
+  // 同胞关系是严格同代约束。加权松弛只能作为初值，不能让「哥哥 / 弟弟」被父子路径拉到不同世代。
+  const siblingParent = new Map<string, string>(memberIds.map((id) => [id, id]))
+  const siblingFind = (id: string): string => {
+    let root = siblingParent.get(id) ?? id
+    while (root !== (siblingParent.get(root) ?? root)) root = siblingParent.get(root) ?? root
+    let current = id
+    while (current !== root) {
+      const next = siblingParent.get(current) ?? current
+      siblingParent.set(current, root)
+      current = next
+    }
+    return root
+  }
+  const siblingUnion = (a: string, b: string) => {
+    const ra = siblingFind(a)
+    const rb = siblingFind(b)
+    if (ra !== rb) siblingParent.set(rb, ra)
+  }
+  for (const l of safeLinks) {
+    if (l.rule.category === 'sibling') siblingUnion(l.from, l.to)
+  }
+  const siblingGroups = new Map<string, string[]>()
+  for (const id of memberIds) {
+    const root = siblingFind(id)
+    if (!siblingGroups.has(root)) siblingGroups.set(root, [])
+    siblingGroups.get(root)!.push(id)
+  }
+  const siblingGroupOf = new Map<string, string>()
+  for (const [root, ids] of siblingGroups) for (const id of ids) siblingGroupOf.set(id, root)
+  const raiseSiblingGroup = (id: string, minimum: number): boolean => {
+    const group = siblingGroups.get(siblingGroupOf.get(id) ?? id) ?? [id]
+    const current = Math.max(...group.map((member) => genOf.get(member) ?? 0))
+    if (current >= minimum) return false
+    for (const member of group) genOf.set(member, minimum)
+    return true
+  }
+  // 先统一初始世代，再反复满足父子最小间隔。这样父子约束不会再次拆开同胞组件。
+  for (const ids of siblingGroups.values()) {
+    const generation = Math.max(...ids.map((id) => genOf.get(id) ?? 0))
+    for (const id of ids) genOf.set(id, generation)
+  }
+
+  // 5. 强不变量兜底：确保所有无环 parental 边严格满足 gen[child] >= gen[parent] + 1，且同胞始终同代
   const parentalLinks = dagLinks.filter((l) => l.rule.category === 'parental')
   for (let pass = 0; pass < memberIds.length; pass++) {
     let changed = false
     for (const l of parentalLinks) {
-      const minChild = (genOf.get(l.from) ?? 0) + 1
-      if ((genOf.get(l.to) ?? 0) < minChild) {
-        genOf.set(l.to, minChild)
-        changed = true
+      changed = raiseSiblingGroup(l.to, (genOf.get(l.from) ?? 0) + 1) || changed
+    }
+    for (const ids of siblingGroups.values()) {
+      const generation = Math.max(...ids.map((id) => genOf.get(id) ?? 0))
+      for (const id of ids) {
+        if (genOf.get(id) !== generation) {
+          genOf.set(id, generation)
+          changed = true
+        }
       }
     }
     if (!changed) break
   }
-  // 同样尽量满足 grandparent (delta=2) 与 uncle_aunt (delta=1)，除非已被 parental 冲突钉住
-  for (const l of dagLinks) {
-    if (l.rule.category === 'parental') continue
-    const minChild = (genOf.get(l.from) ?? 0) + l.rule.delta
-    if ((genOf.get(l.to) ?? 0) < minChild && (outEdges.get(l.to)?.length ?? 0) === 0) {
-      genOf.set(l.to, minChild)
+  // 同样尽量满足 grandparent / uncle_aunt，目标人物若属于同胞组件则整体上移。
+  for (let pass = 0; pass < memberIds.length; pass++) {
+    let changed = false
+    for (const l of dagLinks) {
+      if (l.rule.category === 'parental') continue
+      changed = raiseSiblingGroup(l.to, (genOf.get(l.from) ?? 0) + l.rule.delta) || changed
     }
+    if (!changed) break
   }
 
-  // 纯外嫁/外娶配偶对齐：没有跨代边、仅通过婚姻连向单一配偶的人，贴齐到配偶同代
+  // 6. 纯外嫁/外娶配偶对齐：没有跨代边、仅通过婚姻连向单一配偶的人，贴齐到配偶同代
   const maritalNeighbors = new Map<string, Set<string>>()
   for (const l of safeLinks) {
     if (l.rule.category !== 'marital') continue
@@ -299,7 +347,7 @@ function assignGenerations(memberIds: string[], links: KinLink[]): GenerationRes
     }
   }
 
-  // 6. 压缩空代并归零（0..G-1）
+  // 7. 压缩空代并归零（0..G-1）
   const usedGens = [...new Set(genOf.values())].sort((a, b) => a - b)
   const remap = new Map<number, number>()
   // 保留真实跳代（如祖孙之间缺父母隔 2 代），只平移起点到 0

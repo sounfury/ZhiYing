@@ -565,3 +565,16 @@ test('展示称谓为儿子、妹妹时按规范关系键排代和长幼，保�
   assert.ok(x('brother') < x('sister'))
   assert.equal(edges[0].tags[0].source_person_id, 'brother')
 })
+
+
+test('同胞关系保持严格同代，不被父子路径拆到相邻世代', () => {
+  const nodes = ['祖父', '父亲', '哥哥', '弟弟'].map(id => kinPerson(id, id))
+  const edges = [
+    kinEdge('祖父', '父亲', [{ predicate: 'parent_of', canonical: '祖父' }]),
+    kinEdge('父亲', '哥哥', [{ predicate: 'parent_of', canonical: '父亲' }]),
+    kinEdge('弟弟', '哥哥', [{ predicate: 'elder_sibling_of', canonical: '哥哥' }]),
+  ]
+  const [family] = extractFamilies({ nodes, edges, factions: [] })
+  assert.equal(family.generationOf['哥哥'], family.generationOf['弟弟'])
+  assert.deepEqual(family.generationOf, { 祖父: 0, 父亲: 1, 哥哥: 2, 弟弟: 2 })
+})
