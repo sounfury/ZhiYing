@@ -9,7 +9,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import type { GraphData } from '../../api'
 import { FeedbackButton } from '../../feedback/FeedbackButton'
 import { UNASSIGNED_FACTION_ID } from '../../factions'
-import type { GraphViewHandle, GraphViewProps } from './types'
+import type { GraphViewHandle, GraphViewProps, Scene } from './types'
 import { downloadBlob, pngFilename, renderGraphPng } from './exportPng'
 import { readPalette } from './style'
 import { buildGenealogyScene, extractFamilies } from './genealogy'
@@ -125,6 +125,12 @@ export function GraphView({
       ? `没有可分的势力（${data.partition_degraded_reason ?? '本书没有归纳出团体'}），已改用亲疏扇区`
       : null
 
+  const generalSceneCache = useRef<WeakMap<object, Map<string, Scene>>>(new WeakMap())
+  const generalSceneKey = useMemo(
+    () => JSON.stringify([layoutMode, selectedFactions, centerId, isEgoMode ? egoPersonId : null, useFactionLayout, focusSingle]),
+    [layoutMode, selectedFactions, centerId, isEgoMode, egoPersonId, useFactionLayout, focusSingle],
+  )
+
   const scene = useMemo(() => {
     if (!view.nodes.length) return null
     if (isGenealogyMode && genealogyFamilyId) {
@@ -135,6 +141,8 @@ export function GraphView({
         focusSingle,
       })
     }
+    const cached = generalSceneCache.current.get(data)?.get(generalSceneKey)
+    if (cached) return cached
     return buildScene({
       slice: view,
       factions: viewFactions,
@@ -155,7 +163,19 @@ export function GraphView({
     data,
     useFactionLayout,
     focusSingle,
+    generalSceneKey,
   ])
+
+  // 保留进入族谱前的全局场景。退出时复用已完成的布局和连线避让，避免重新编排大图。
+  useEffect(() => {
+    if (!scene || scene.genealogy) return
+    let byKey = generalSceneCache.current.get(data)
+    if (!byKey) {
+      byKey = new Map()
+      generalSceneCache.current.set(data, byKey)
+    }
+    byKey.set(generalSceneKey, scene)
+  }, [scene, data, generalSceneKey])
 
   /** 族谱专视下实际出现在画布中的势力（供左下角图例与 PNG 导出只列相关势力） */
   const legendFactions = useMemo(() => {
