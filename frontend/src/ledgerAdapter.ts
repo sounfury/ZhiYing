@@ -1,5 +1,6 @@
 /** 单章抽取响应到前端账本结构的纯函数适配（无浏览器环境依赖，可供 Node 契约测试直接导入）。 */
-import type { ChapterLedger, ChapterRelation, ExtractionResponse, LedgerPerson, RelationTypeMeta } from './api'
+import type { RelationTypeMeta } from './api/graph'
+import type { ChapterLedger, ChapterRelation, ExtractionResponse, LedgerPerson } from './api/ledger'
 
 const HARDNESS_LABEL: Record<string, string> = { hard: '硬关系', medium: '中关系', soft: '软关系' }
 

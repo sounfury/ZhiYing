@@ -1,15 +1,8 @@
 /** 全局应用状态的类型契约与 React Context；实现见 AppStateProvider。 */
 import { createContext } from 'react'
-import type {
-  BookMeta,
-  Cast,
-  ChapterBrief,
-  ChapterLedger,
-  GraphData,
-  GraphEdge,
-  GraphNode,
-  RelationTypeMeta,
-} from '../api'
+import type { BookMeta, ChapterBrief } from '../api/book'
+import type { Cast, GraphData, GraphEdge, GraphNode, RelationTypeMeta } from '../api/graph'
+import type { ChapterLedger } from '../api/ledger'
 import type {
   FocusRequest,
   GenealogyFamilySummary,
@@ -116,5 +109,15 @@ export type AppStateValue = {
   onRerunChapter: (chapterId: number) => Promise<void>
   personName: (personId: string) => string
 }
+
+export type ActiveGraphSummary = {
+  selectedBook: BookMeta | undefined
+  graph: GraphData | null
+}
+
+export const ActiveGraphContext = createContext<ActiveGraphSummary>({
+  selectedBook: undefined,
+  graph: null,
+})
 
 export const AppStateContext = createContext<AppStateValue | null>(null)

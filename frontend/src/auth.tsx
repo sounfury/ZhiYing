@@ -1,6 +1,6 @@
 /** 会话状态与账号弹窗入口；身份变化作废旧请求并重建私有数据状态。 */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { resetApiSession } from './api'
+import { resetApiSession } from './api/client'
 import { getMe, login, logout, register, type LoginInput, type RegisterInput, type User } from './authApi'
 
 import { AuthContext, type AccountView } from './useAuth'

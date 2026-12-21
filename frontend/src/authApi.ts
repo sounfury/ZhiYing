@@ -1,5 +1,5 @@
 /** 账号与管理员接口；凭据只通过请求体交给后端，登录由 HttpOnly cookie 保持。 */
-import { request, send } from './api'
+import { request, send } from './api/client'
 
 export type User = { id: string; username: string; role: 'ADMIN' | 'USER' }
 /** maxBooks / maxTokens：被邀请用户的上限，null 沿用全站设置，0 不限 */

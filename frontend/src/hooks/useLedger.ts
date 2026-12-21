@@ -1,57 +1,40 @@
 /**
- * 章节分析结果（账本）的读取：
+ * 章节分析结果（账本）的读取（与 TanStack Query 共享单章缓存）：
  * - useLedger：单章（章节聚焦时人物卡用），chapterId 为空不请求；404 记为 missing。
- * - useChapterLedgers：章节页签的按需缓存，卡片进入可视区或展开时才取，最多两路并发，书或结果变化时整体失效。
+ * - useChapterLedgers：章节页签的按需队列（最多两路并发，通过 queryClient.fetchQuery 复用单章缓存），书或结果变化时失效。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getChapterLedger, type ChapterLedger } from '../api'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { getChapterLedger, type ChapterLedger } from '../api/ledger'
+import { queryKeys } from '../state/queryClient'
 
 export function useLedger(bookId: string, chapterId: number | '') {
-  const [ledger, setLedger] = useState<ChapterLedger | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [missing, setMissing] = useState(false)
-  const [error, setError] = useState('')
-  // 切章 / 切书后旧请求不再回写
-  const generation = useRef(0)
+  const queryClient = useQueryClient()
+  const enabled = Boolean(bookId && chapterId !== '')
+  const numericChapter = chapterId === '' ? -1 : chapterId
+  const query = useQuery({
+    queryKey: queryKeys.ledger(bookId, numericChapter),
+    queryFn: () => getChapterLedger(bookId, numericChapter),
+    enabled,
+    staleTime: 5 * 60_000,
+  })
 
   const refresh = useCallback(async () => {
-    const gen = ++generation.current
-    if (!bookId || chapterId === '') {
-      setLoading(false)
-      setLedger(null)
-      setMissing(false)
-      setError('')
-      return
-    }
-    setLoading(true)
-    setError('')
-    setMissing(false)
-    try {
-      const next = await getChapterLedger(bookId, chapterId)
-      if (gen === generation.current) setLedger(next)
-    } catch (e) {
-      if (gen !== generation.current) return
-      const message = e instanceof Error ? e.message : String(e)
-      setLedger(null)
-      if (message.startsWith('404')) {
-        setMissing(true)
-        setError('')
-      } else {
-        setError(message)
-      }
-    } finally {
-      if (gen === generation.current) setLoading(false)
-    }
-  }, [bookId, chapterId])
+    if (!enabled) return
+    await queryClient.invalidateQueries({ queryKey: queryKeys.ledger(bookId, numericChapter) })
+  }, [bookId, enabled, numericChapter, queryClient])
 
-  useEffect(() => {
-    void refresh()
-    return () => {
-      generation.current += 1
-    }
-  }, [refresh])
+  const errMsg = query.error ? (query.error instanceof Error ? query.error.message : String(query.error)) : ''
+  const missing = enabled && errMsg.startsWith('404')
+  const error = enabled && !missing ? errMsg : ''
 
-  return { ledger, loading, missing, error, refresh }
+  return {
+    ledger: enabled ? (query.data ?? null) : null,
+    loading: enabled && query.isFetching,
+    missing,
+    error,
+    refresh,
+  }
 }
 
 export type LedgerEntry =
@@ -63,6 +46,7 @@ export type LedgerEntry =
 const MAX_CONCURRENT = 2
 
 export function useChapterLedgers(bookId: string) {
+  const queryClient = useQueryClient()
   const [entries, setEntries] = useState<Record<number, LedgerEntry>>({})
   // 已排队或已取过的章节；与 generation 一起保证失效后的旧请求不回写
   const known = useRef(new Set<number>())
@@ -77,17 +61,24 @@ export function useChapterLedgers(bookId: string) {
     queue.current = []
     active.current = 0
     setEntries({})
-  }, [])
+    if (bookRef.current) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.ledgersScope(bookRef.current) })
+    }
+  }, [queryClient])
 
   useEffect(() => {
     bookRef.current = bookId
-    invalidate()
+    generation.current += 1
+    known.current = new Set()
+    queue.current = []
+    active.current = 0
+    setEntries({})
     return () => {
       generation.current += 1
       bookRef.current = ''
       queue.current = []
     }
-  }, [bookId, invalidate])
+  }, [bookId])
 
   const pump = useCallback(() => {
     while (active.current < MAX_CONCURRENT && queue.current.length) {
@@ -95,7 +86,12 @@ export function useChapterLedgers(bookId: string) {
       const gen = generation.current
       const book = bookRef.current
       active.current += 1
-      getChapterLedger(book, chapterId)
+      queryClient
+        .fetchQuery({
+          queryKey: queryKeys.ledger(book, chapterId),
+          queryFn: () => getChapterLedger(book, chapterId),
+          staleTime: 5 * 60_000,
+        })
         .then((ledger): LedgerEntry => ({ status: 'ok', ledger }))
         .catch((e): LedgerEntry => {
           const message = e instanceof Error ? e.message : String(e)
@@ -108,7 +104,7 @@ export function useChapterLedgers(bookId: string) {
           pump()
         })
     }
-  }, [])
+  }, [queryClient])
 
   /** 请求某章结果；已取过或在排队的忽略 */
   const request = useCallback(

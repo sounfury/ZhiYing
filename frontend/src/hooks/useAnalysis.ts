@@ -16,7 +16,7 @@ import {
   type AnalysisTaskSnapshot,
   type DoneEvent,
   type ProgressEvent,
-} from '../api'
+} from '../api/analysis'
 import { formatTokens } from '../labels'
 import { emptyAnalysis, NEW_PERSONS_KEPT, type AnalysisUi, type LogLine } from '../types'
 import { mockAnalysis, readMockKind } from './analysisMock'

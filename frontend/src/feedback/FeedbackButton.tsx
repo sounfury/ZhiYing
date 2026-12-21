@@ -1,6 +1,6 @@
 /** 对象与通用反馈入口：登录后点选类别、补充说明，按点击时的版本与范围提交，不改图。 */
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { useAppState } from '../state/useAppState'
+import { useActiveGraph } from '../state/useAppState'
 import { useAuth } from '../useAuth'
 import { FEEDBACK_CATEGORIES, submitFeedback, type FeedbackCategory, type FeedbackInput, type FeedbackTarget } from './feedbackApi'
 import '../components/account.css'
@@ -46,7 +46,7 @@ function BubbleIcon() {
 /** compact：只显示图标，用在势力图例等密集处 */
 export function FeedbackButton({ target, children = '这里不对', compact = false }: { target: FeedbackTarget; children?: string; compact?: boolean }) {
   const { user, openAccount } = useAuth()
-  const { selectedBook, graph } = useAppState()
+  const { selectedBook, graph } = useActiveGraph()
   const [submission, setSubmission] = useState<Submission | null>(null)
   const [received, setReceived] = useState(false)
   useEffect(() => {
