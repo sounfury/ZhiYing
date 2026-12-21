@@ -194,16 +194,18 @@ export function GraphToolbar({
       </div>
 
       <div className="float fx-tools" role="toolbar" aria-label="图工具" ref={toolsRef}>
-        <button
-          type="button"
-          className={!genealogyActive && layoutMode === 'affinity' ? 'on' : ''}
-          data-tip={layoutTip}
-          aria-label={layoutTitle}
-          disabled={isRunning}
-          onClick={() => onLayoutModeChange(nextLayout)}
-        >
-          {layoutMode === 'faction' ? Icon.faction : Icon.affinity}
-        </button>
+        {!genealogyActive && (
+          <button
+            type="button"
+            className={layoutMode === 'affinity' ? 'on' : ''}
+            data-tip={layoutTip}
+            aria-label={layoutTitle}
+            disabled={isRunning}
+            onClick={() => onLayoutModeChange(nextLayout)}
+          >
+            {layoutMode === 'faction' ? Icon.faction : Icon.affinity}
+          </button>
+        )}
         {showGenealogyBtn && (
           <button
             type="button"

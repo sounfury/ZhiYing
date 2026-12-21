@@ -192,9 +192,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const setLayoutMode = useCallback((mode: LayoutMode) => {
-    setGenealogyFamilyId(null)
+    if (genealogyFamilyId) return
     setLayoutModeRaw(mode)
-  }, [])
+  }, [genealogyFamilyId])
 
   const dismissGenealogyPrompt = useCallback(() => {
     if (!bookId) return

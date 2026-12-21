@@ -4,6 +4,7 @@
 package com.zhiying.domain.graph
 
 import com.zhiying.domain.identity.Gender
+import com.zhiying.domain.identity.NameKind
 import com.zhiying.domain.identity.Person
 import com.zhiying.domain.identity.PersonId
 import com.zhiying.domain.relations.Hardness
@@ -124,7 +125,8 @@ object GraphProjection {
     ): Boolean = focus == null || label.from == focus || label.to == focus
 
     /**
-     * 路人过滤：按章计数，出场章数达到阈值、有硬关系、或是聚焦人物才可见。
+     * 路人过滤：按章计数，达到阈值、具有正式姓名的硬关系人物、或是聚焦人物才可见。
+     * 仅有稳定称呼的具体人物仍会进入人名册，但低于阈值时不因硬关系自动撑开全图。
      * 章节聚焦时 [appearances] 已按范围裁剪：单章只留第 N 章出场者且不做阈值过滤；区间只考虑区间内出场过的人物。
      * 出参：可见人物集合，以及被隐藏人物名单（仅含确有出场或关系的人物）。
      */
@@ -141,7 +143,8 @@ object GraphProjection {
         val hidden = mutableListOf<HiddenPerson>()
         for (person in revision.persons.sortedBy { it.id.value }) {
             val count = appearances[person.id]?.size ?: 0
-            val keep = isVisible(person.id, appearances[person.id].orEmpty(), query, person.id in hardPersons)
+            val hasFormalName = person.bindings.any { it.kind == NameKind.FORMAL }
+            val keep = isVisible(person.id, appearances[person.id].orEmpty(), query, person.id in hardPersons && hasFormalName)
             when {
                 keep -> {
                     visible += person.id
@@ -159,7 +162,7 @@ object GraphProjection {
         return visible to hidden
     }
 
-    /** 人物是否可见：章节范围先限定出场者，再按阈值、硬关系和人物聚焦例外过滤。 */
+    /** 人物是否可见：章节范围先限定出场者，再按阈值、正式姓名硬关系和人物聚焦例外过滤。 */
     private fun isVisible(
         person: PersonId,
         chapters: Set<Int>,

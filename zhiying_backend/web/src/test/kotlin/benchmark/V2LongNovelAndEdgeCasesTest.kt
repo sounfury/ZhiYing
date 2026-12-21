@@ -59,6 +59,52 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class V2LongNovelAndEdgeCasesTest {
     @Test
+    fun `无正式姓名的低频硬关系人物仍按路人阈值隐藏`() {
+        val book = BookId("anonymous-filter")
+        val ch1 = Chapter(ChapterId("c1"), book, 1, "第一章", TextRevision(1), "婴儿出生并被收养。")
+        val ch2 = Chapter(ChapterId("c2"), book, 2, "第二章", TextRevision(1), "养母继续照料孩子。")
+        val parent1 = LocalEntity("c1#1:parent", "parent", ch1.id, 1, listOf(LocalName("安娜", LocalNameKind.FORMAL)), Gender.FEMALE)
+        val parent2 = LocalEntity("c2#1:parent", "parent", ch2.id, 2, listOf(LocalName("安娜", LocalNameKind.FORMAL)), Gender.FEMALE)
+        val unnamedChild = LocalEntity("c1#1:child", "child", ch1.id, 1, listOf(LocalName("澡堂里刚产下的婴儿", LocalNameKind.APPELLATION)), Gender.UNKNOWN)
+        val obs1 =
+            ChunkObservation(
+                "c1#1",
+                ch1.id,
+                1,
+                listOf(parent1, unnamedChild),
+                listOf(LocalRelation("r1", ch1.id, 1, parent1.ref, unnamedChild.ref, "母亲", note = "亲子", quotes = emptyList())),
+                emptyList(),
+                "出生",
+            )
+        val obs2 = ChunkObservation("c2#1", ch2.id, 2, listOf(parent2), emptyList(), emptyList(), "照料")
+        val entities = listOf(parent1, parent2, unnamedChild)
+        val groups =
+            listOf(
+                ResolvedGroup(setOf(parent1.ref, parent2.ref), "安娜", emptyList(), Gender.FEMALE, null),
+                ResolvedGroup(setOf(unnamedChild.ref), "澡堂里刚产下的婴儿", emptyList(), Gender.UNKNOWN, null),
+            )
+        val (persons, refs, appearances) = V2Assembler.buildPersons(groups, entities.associateBy { it.ref })
+        val revision =
+            V2Assembler
+                .assemble(
+                    book,
+                    listOf(ch1, ch2),
+                    persons,
+                    refs,
+                    appearances,
+                    listOf(obs1, obs2),
+                    emptyMap(),
+                    emptyMap(),
+                    Affiliations(emptyList(), emptyList()),
+                ).revision
+        val childId = revision.persons.first { it.displayName == "澡堂里刚产下的婴儿" }.id
+        val view = GraphProjection.project(revision, GraphQuery(minAppearance = 2))
+        check(view.nodes.none { it.person == childId }) { "无正式姓名且只出场一章的婴儿不应因亲子硬关系绕过路人过滤" }
+        check(view.filter.hidden.any { it.person == childId }) { "被过滤人物应进入隐藏列表" }
+        check(view.nodes.any { it.name == "安娜" }) { "达到出场阈值的正式姓名人物应保留" }
+    }
+
+    @Test
     fun `硬关系槽位规范化支持反向称谓，快路径拦截同姓同名性别冲突`() {
         val c1 = ChapterId("c1")
         val c2 = ChapterId("c2")
