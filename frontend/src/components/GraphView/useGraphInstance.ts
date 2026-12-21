@@ -15,6 +15,7 @@ import type { GraphEdge, GraphNode } from '../../api'
 import type { FocusRequest, Scene, ZoomRequest } from './types'
 import { FOCUS, dollyTo, fitPadding } from './camera'
 import { rerouteGenealogyScene } from './genealogy'
+import { clearTextWidthCache } from './geometry'
 import { placeLabels } from './labels'
 import { routeEdges } from './routing'
 import { beginPerfPan, endPerfPan, installPerfWatch, perfLog, perfOn, perfTime, recordPerfMove, recordPerfPaint } from './perfLog'
@@ -67,6 +68,35 @@ const ZOOM_STEP = 1.3
 /** 缩放停手多久后才重排标签 */
 const ZOOM_SETTLE_MS = 120
 
+function styleValueEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const av = a[i]
+    const bv = b[i]
+    if (av === bv) continue
+    if (Array.isArray(av) && Array.isArray(bv) && av.length === bv.length) {
+      for (let j = 0; j < av.length; j++) {
+        if (av[j] !== bv[j]) return false
+      }
+      continue
+    }
+    return false
+  }
+  return true
+}
+
+function styleEqual(a: Record<string, unknown> | undefined, b: Record<string, unknown>): boolean {
+  if (!a) return false
+  const keysB = Object.keys(b)
+  if (Object.keys(a).length !== keysB.length) return false
+  for (let i = 0; i < keysB.length; i++) {
+    const k = keysB[i]
+    if (!styleValueEqual(a[k], b[k])) return false
+  }
+  return true
+}
+
 export function useGraphInstance({
   containerRef,
   scene,
@@ -99,8 +129,8 @@ export function useGraphInstance({
   const hoverEdgeRef = useRef<string | null>(null)
   const selectedNodeRef = useRef<string | null>(selectedPersonId)
   const selectedEdgeRef = useRef<string | null>(selectedEdgeId)
-  /** 上次推给 G6 的样式（JSON），只推变了的元素 */
-  const appliedRef = useRef(new Map<string, string>())
+  /** 上次推给 G6 的样式对象，浅比较只推变了的元素（避免全量 JSON.stringify） */
+  const appliedRef = useRef(new Map<string, Record<string, unknown>>())
   const rafRef = useRef(0)
 
   const restyleNow = (force = false) => {
@@ -121,9 +151,8 @@ export function useGraphInstance({
     const labels = placeLabels(sc, ctx, focus)
     const applied = appliedRef.current
     const changed = <T extends { id: string }>(id: string, style: Record<string, unknown>, out: T[], make: () => T) => {
-      const key = JSON.stringify(style)
-      if (!force && applied.get(id) === key) return
-      applied.set(id, key)
+      if (!force && styleEqual(applied.get(id), style)) return
+      applied.set(id, style)
       out.push(make())
     }
     const nodes: { id: string; style: Record<string, unknown> }[] = []
@@ -287,11 +316,19 @@ export function useGraphInstance({
     })
 
     const idOf = (evt: unknown) => (evt as { target?: { id?: string } }).target?.id
-    const local = (evt: unknown) => {
-      const client = (evt as { client?: { x: number; y: number } }).client
-      const rect = container.getBoundingClientRect()
-      return client ? { x: client.x - rect.left, y: client.y - rect.top } : { x: 0, y: 0 }
+    // 缓存容器坐标，避免 120Hz pointermove 反复读 getBoundingClientRect 触发同步回流
+    let cachedRect = container.getBoundingClientRect()
+    const refreshRect = () => {
+      cachedRect = container.getBoundingClientRect()
     }
+    const local = (evt: unknown, refresh = false) => {
+      const client = (evt as { client?: { x: number; y: number } }).client
+      if (!client) return { x: 0, y: 0 }
+      if (refresh) refreshRect()
+      return { x: client.x - cachedRect.left, y: client.y - cachedRect.top }
+    }
+    window.addEventListener('resize', refreshRect, { passive: true })
+    window.addEventListener('scroll', refreshRect, { passive: true, capture: true })
     // 拖动画布（含在势力区块上拖）松手时也会冒出 click，只有没怎么移动的才算「点空白取消选中」
     let down = { x: 0, y: 0 }
     const onDown = (e: PointerEvent) => {
@@ -414,7 +451,7 @@ export function useGraphInstance({
       if (client && Math.hypot(client.x - down.x, client.y - down.y) > 4) return
       clear(evt)
       const id = idOf(evt)
-      if (id) cb.current.onSelectGroup?.({ id, ...local(evt) })
+      if (id) cb.current.onSelectGroup?.({ id, ...local(evt, true) })
     })
 
     // 浮卡跟随鼠标：以「当前指着谁」为准，不等高亮生效
@@ -450,7 +487,7 @@ export function useGraphInstance({
       if (!n) return
       pointedNode = n.id
       pointedEdge = null
-      cb.current.onHover?.({ kind: 'node', node: n.node, ...local(evt) })
+      cb.current.onHover?.({ kind: 'node', node: n.node, ...local(evt, true) })
       highlight(n.id, null)
     })
     graph.on('node:pointermove', (evt: unknown) => {
@@ -466,7 +503,7 @@ export function useGraphInstance({
       const e = edgeById.get(idOf(evt) ?? '')
       if (!e || e.nonInteractive || pointedNode) return
       pointedEdge = e.id
-      cb.current.onHover?.({ kind: 'edge', edge: e.edge, ...local(evt) })
+      cb.current.onHover?.({ kind: 'edge', edge: e.edge, ...local(evt, true) })
       highlight(null, e.id)
     })
     graph.on('edge:pointermove', (evt: unknown) => {
@@ -537,6 +574,8 @@ export function useGraphInstance({
       window.removeEventListener('pointermove', onMove, true)
       window.removeEventListener('pointerup', onRelease, true)
       window.removeEventListener('pointercancel', onRelease, true)
+      window.removeEventListener('resize', refreshRect)
+      window.removeEventListener('scroll', refreshRect, true)
       if (pan.frame) cancelAnimationFrame(pan.frame)
       container.style.cursor = ''
       cb.current.onHover?.(null)
@@ -562,8 +601,11 @@ export function useGraphInstance({
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] })
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
     mq.addEventListener('change', refresh)
-    // 衬线字体晚到时重画一次，免得名字停在回退字体上
-    void document.fonts?.ready.then(() => schedule(true))
+    // 衬线字体晚到时清空宽度缓存并重画一次，免得名字停在回退字体上
+    void document.fonts?.ready.then(() => {
+      clearTextWidthCache()
+      schedule(true)
+    })
     return () => {
       mo.disconnect()
       mq.removeEventListener('change', refresh)

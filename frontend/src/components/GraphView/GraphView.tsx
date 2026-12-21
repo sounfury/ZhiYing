@@ -5,7 +5,7 @@
  * 换图转场：重建前截下旧画面盖在上面，新图画好后按切换方向（翻章左右滑、进出范围缩放、其余淡入淡出）播放；
  * 右上角挂一只常驻小蜘蛛，加载慢时降下来提示。
  */
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { GraphData } from '../../api'
 import { FeedbackButton } from '../../feedback/FeedbackButton'
 import { UNASSIGNED_FACTION_ID } from '../../factions'
@@ -14,9 +14,10 @@ import { downloadBlob, pngFilename, renderGraphPng } from './exportPng'
 import { readPalette } from './style'
 import { buildGenealogyScene, extractFamilies } from './genealogy'
 import { buildScene, egoSubgraph, factionsInView, pickCenter } from './layout'
-import { EgoCrumb, GenealogyCrumb, GenealogyPrompt, GraphLegend, HoverCard } from './legend'
-import { GraphSpider } from './GraphSpider'
-import { useGraphInstance, type HoverInfo } from './useGraphInstance'
+import { EgoCrumb, GenealogyCrumb, GenealogyPrompt, GraphLegend } from './legend'
+import { GraphHoverLayer } from './GraphHoverLayer'
+import { createHoverChannel } from './hoverChannel'
+import { useGraphInstance } from './useGraphInstance'
 
 /** 加载超过这么久才降蜘蛛、压暗旧图，快的切换不打扰 */
 const SLOW_MS = 300
@@ -54,7 +55,7 @@ function snapshot(box: HTMLElement): HTMLCanvasElement | null {
   return shot
 }
 
-export function GraphView({
+export const GraphView = memo(function GraphView({
   data,
   layoutMode = 'faction',
   selectedFactions = [],
@@ -81,7 +82,7 @@ export function GraphView({
 }: GraphViewProps) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
-  const [hover, setHover] = useState<HoverInfo | null>(null)
+  const [hoverChannel] = useState(createHoverChannel)
   const [groupPick, setGroupPick] = useState<{ id: string; x: number; y: number } | null>(null)
 
   const families = useMemo(
@@ -270,7 +271,7 @@ export function GraphView({
     onSelectNode,
     onEnterEgo,
     onSelectGroup: setGroupPick,
-    onHover: setHover,
+    onHover: hoverChannel.emit,
     onBuilt: reveal,
   })
 
@@ -363,7 +364,15 @@ export function GraphView({
         </div>
       )}
       <div className={`graph-veil${slow ? ' on' : ''}`} />
-      <GraphSpider hover={hover} down={slow} hop={hop} width={wrap?.clientWidth ?? 800} height={wrap?.clientHeight ?? 600} />
+      <GraphHoverLayer
+        channel={hoverChannel}
+        wrapRef={wrapRef}
+        down={slow}
+        hop={hop}
+        nameOf={nameOf}
+        singleChapter={focusSingle}
+        generationOf={scene?.genealogy?.generationOf ?? null}
+      />
       {pickedGroup && groupPick && <div className="float feedback-group" style={{ left: Math.max(8, Math.min(groupPick.x, (wrap?.clientWidth ?? 800) - 310)), top: Math.max(8, Math.min(groupPick.y, (wrap?.clientHeight ?? 600) - 100)) }}>
         <strong>{pickedGroup.name}</strong>
         {pickedGroupFamily && onSelectGenealogyFamily && (
@@ -416,16 +425,6 @@ export function GraphView({
           onDismiss={() => onDismissGenealogyPrompt?.()}
         />
       )}
-      {hover && (
-        <HoverCard
-          info={hover}
-          width={wrap?.clientWidth ?? 800}
-          height={wrap?.clientHeight ?? 600}
-          nameOf={nameOf}
-          singleChapter={focusSingle}
-          generationOf={scene?.genealogy?.generationOf ?? null}
-        />
-      )}
     </div>
   )
-}
+})

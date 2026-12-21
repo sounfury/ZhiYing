@@ -30,8 +30,10 @@ interface Props {
 
 export function Spider({ className, look, asleep }: Props) {
   const filterId = `spider-boil-${useId().replace(/[^\w-]/g, '')}`
-  const dx = (look?.x ?? 0) * GAZE
-  const dy = (look?.y ?? 0) * GAZE
+  const pupilTransform =
+    look !== undefined
+      ? `translate(${(look?.x ?? 0) * GAZE}px, ${(look?.y ?? 0) * GAZE}px)`
+      : 'translate(var(--spider-gaze-x, 0px), var(--spider-gaze-y, 0px))'
   return (
     <svg className={`spider${asleep ? ' asleep' : ''} ${className ?? ''}`} viewBox="0 0 120 120" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <defs>
@@ -54,7 +56,7 @@ export function Spider({ className, look, asleep }: Props) {
             <ellipse cx="53" cy="54" rx="5" ry="6" />
             <ellipse cx="68" cy="53" rx="6.5" ry="7.5" />
           </g>
-          <g className="spider-pupils" style={{ transform: `translate(${dx}px, ${dy}px)` }}>
+          <g className="spider-pupils" style={{ transform: pupilTransform }}>
             <circle className="spider-ink" cx="54.5" cy="56" r="1.8" />
             <circle className="spider-ink" cx="66" cy="51" r="2.2" />
           </g>

@@ -64,7 +64,23 @@ function AppLayout() {
   }, [msg, error, clearBanner])
 
   // Esc：先退出中心视图 / 族谱专视，再取消选中（输入框里的 Esc 留给输入框自己）
-  const { egoPersonId, setEgoPersonId, genealogyFamilyId, openGenealogy, setSelectedNode, setSelectedEdge } = s
+  const { egoPersonId, setEgoPersonId, genealogyFamilyId, openGenealogy, setSelectedNode, setSelectedEdge, openSide } = s
+  const handleSelectGenealogyFamily = useCallback((fid: typeof genealogyFamilyId) => openGenealogy(fid), [openGenealogy])
+  const handleExitEgo = useCallback(() => setEgoPersonId(null), [setEgoPersonId])
+  const handleSelectGraphEdge = useCallback(
+    (e: typeof s.selectedEdge) => {
+      setSelectedEdge(e)
+      if (e) openSide('detail')
+    },
+    [setSelectedEdge, openSide],
+  )
+  const handleSelectGraphNode = useCallback(
+    (n: typeof s.selectedNode) => {
+      setSelectedNode(n)
+      if (n) openSide('detail')
+    },
+    [setSelectedNode, openSide],
+  )
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || shelfOpen) return
@@ -122,21 +138,15 @@ function AppLayout() {
               genealogyFamilies={s.genealogyFamilies}
               showGenealogyPrompt={s.showGenealogyPrompt}
               onDismissGenealogyPrompt={s.dismissGenealogyPrompt}
-              onSelectGenealogyFamily={(fid) => s.openGenealogy(fid)}
+              onSelectGenealogyFamily={handleSelectGenealogyFamily}
               onToggleGenealogyNonKin={s.setGenealogyShowNonKin}
               refitToken={s.refitToken}
               scopeLabel={s.scopeLabel}
               loading={s.graphLoading}
-              onExitEgo={() => s.setEgoPersonId(null)}
+              onExitEgo={handleExitEgo}
               onEnterEgo={s.setEgoPersonId}
-              onSelectEdge={(e) => {
-                s.setSelectedEdge(e)
-                if (e) s.openSide('detail')
-              }}
-              onSelectNode={(n) => {
-                s.setSelectedNode(n)
-                if (n) s.openSide('detail')
-              }}
+              onSelectEdge={handleSelectGraphEdge}
+              onSelectNode={handleSelectGraphNode}
             />
           ) : (
             <div className="graph-empty">

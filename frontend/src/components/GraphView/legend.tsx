@@ -3,11 +3,13 @@
  * 中心视图顶部路径条（「范围 › 某人 的关系」+ 退出）、悬停浮卡（人物小卡 / 连线两端与关系）。
  * Esc 退出中心视图由 App 全局处理，这里不重复绑定。
  */
+import { memo, type RefObject } from 'react'
 import type { GraphFaction, GraphNode } from '../../api'
 import { factionColor, UNASSIGNED_FACTION_ID } from '../../factions'
 import { FeedbackButton } from '../../feedback/FeedbackButton'
 import { edgeDirection } from '../../relationDirection'
 import { ChangeBadge } from '../PersonParts'
+import { hoverCardCoords } from './hoverChannel'
 import { edgeHardness, tagHardness } from './layout'
 import type { GenealogyEdgeKind, GenealogyFamilySummary, GenealogySelection } from './types'
 import type { HoverInfo } from './useGraphInstance'
@@ -31,7 +33,7 @@ const GENEALOGY_LINES: { kinds: GenealogyEdgeKind[]; label: string; color: strin
   { kinds: ['non_kin'], label: '非血缘关系', color: 'var(--muted)', width: 1.5, dash: '4 3' },
 ]
 
-export function GraphLegend({
+export const GraphLegend = memo(function GraphLegend({
   factions,
   showFactions,
   focusSingle,
@@ -132,7 +134,7 @@ export function GraphLegend({
       {isGenealogy && <div className="lg-hint">自上而下为相对辈分；点选人物高亮其直系先祖、后代与配偶</div>}
     </details>
   )
-}
+})
 
 export function EgoCrumb({ scope, name, onExit }: { scope: string; name: string; onExit?: () => void }) {
   return (
@@ -246,8 +248,9 @@ export function GenealogyPrompt({
 const IMPORTANCE_LABEL: Record<string, string> = { main: '主角', supporting: '配角', minor: '龙套' }
 const HARDNESS_LABEL = { hard: '强', medium: '中', soft: '弱' }
 
-/** 悬停浮卡：位置跟随指针，靠右 / 靠下时翻到另一侧，不出画布 */
+/** 悬停浮卡：位置跟随指针，靠右 / 靠下时翻到另一侧，不出画布（transform GPU 定位避免回流） */
 export function HoverCard({
+  cardRef,
   info,
   width,
   height,
@@ -255,6 +258,7 @@ export function HoverCard({
   singleChapter,
   generationOf,
 }: {
+  cardRef?: RefObject<HTMLDivElement | null>
   info: HoverInfo
   width: number
   height: number
@@ -262,13 +266,15 @@ export function HoverCard({
   singleChapter: boolean
   generationOf?: Record<string, number> | null
 }) {
-  const W = 240
-  const H = 120
-  const left = info.x + 16 + W > width ? Math.max(8, info.x - 16 - W) : info.x + 16
-  const top = info.y + 16 + H > height ? Math.max(8, info.y - 16 - H) : info.y + 16
+  const { left, top } = hoverCardCoords(info.x, info.y, width, height)
 
   return (
-    <div className="float graph-tip" style={{ left, top }} role="tooltip">
+    <div
+      ref={cardRef}
+      className="float graph-tip"
+      style={{ left: 0, top: 0, transform: `translate3d(${left}px, ${top}px, 0)`, willChange: 'transform' }}
+      role="tooltip"
+    >
       {info.kind === 'node' ? (
         <NodeTip
           node={info.node}

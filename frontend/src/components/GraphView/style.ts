@@ -10,7 +10,7 @@
  *
  * 这里只算样式对象，不碰 G6 实例；主题切换时重新 readPalette 再整体重算即可，无需重建图。
  */
-import { EDGE_LABEL_FONT, nameFontSize, ringLabelFont } from './geometry'
+import { EDGE_LABEL_FONT, nameFontSize, ringLabelFont, type Point } from './geometry'
 import type { LabelLayout } from './labels'
 import { graphLabel } from '../personUtils'
 import { edgeDirection } from '../../relationDirection'
@@ -253,6 +253,16 @@ export function sceneArrows(e: SceneEdge) {
   return edgeDirection({ person_a: e.source, person_b: e.target, tags: e.visibleTags ?? e.edge.tags })
 }
 
+const controlTupleCache = new WeakMap<Point[], [number, number][]>()
+
+function controlPointTuples(points: Point[]): [number, number][] {
+  const cached = controlTupleCache.get(points)
+  if (cached) return cached
+  const tuples: [number, number][] = points.map((pt) => [pt.x, pt.y])
+  controlTupleCache.set(points, tuples)
+  return tuples
+}
+
 export function edgeStyle(
   e: SceneEdge,
   scene: Scene,
@@ -289,7 +299,7 @@ export function edgeStyle(
     endArrow,
     startArrowSize: 7,
     endArrowSize: 7,
-    controlPoints: e.controlPoints.map((pt) => [pt.x, pt.y]),
+    controlPoints: controlPointTuples(e.controlPoints),
     ortho: Boolean(e.ortho),
     opacity,
     cursor: e.nonInteractive ? 'default' : 'pointer',

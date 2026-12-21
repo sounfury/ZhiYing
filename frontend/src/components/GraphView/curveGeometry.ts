@@ -7,28 +7,39 @@ type CubicCommand = ['C', number, number, number, number, number, number]
 export type CurvePath = [MoveCommand, ...(CubicCommand | LineCommand)[]]
 
 export function curvePath(points: Point[]): CurvePath {
-  const start = points[0], end = points[points.length - 1]
-  const controls = points.slice(1, -1)
+  const start = points[0]
+  const end = points[points.length - 1]
+  if (points.length <= 2) {
+    return [
+      ['M', start.x, start.y],
+      ['L', end.x, end.y],
+    ]
+  }
   const path: CurvePath = [['M', start.x, start.y]]
   // 相邻控制点的中点之间用二次曲线连接，连接处切线连续；曲线贴着控制折线各边的中点走，
   // 只在拐角处内切，不会像单段三次曲线那样整体塌向直线而重新撞上要绕开的人物。
   // 转为三次命令，统一 G6 绘制与几何采样。
-  const quadratic = (a: Point, control: Point, b: Point) => path.push(['C',
-    a.x + (control.x - a.x) * 2 / 3, a.y + (control.y - a.y) * 2 / 3,
-    b.x + (control.x - b.x) * 2 / 3, b.y + (control.y - b.y) * 2 / 3,
-    b.x, b.y,
-  ])
-  if (!controls.length) {
-    quadratic(start, { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }, end)
-    return path
-  }
+  const quadratic = (a: Point, control: Point, b: Point) =>
+    path.push([
+      'C',
+      a.x + ((control.x - a.x) * 2) / 3,
+      a.y + ((control.y - a.y) * 2) / 3,
+      b.x + ((control.x - b.x) * 2) / 3,
+      b.y + ((control.y - b.y) * 2) / 3,
+      b.x,
+      b.y,
+    ])
   let from = start
-  controls.forEach((control, i) => {
-    const next = controls[i + 1]
-    const to = next ? { x: (control.x + next.x) / 2, y: (control.y + next.y) / 2 } : end
+  const lastControlIdx = points.length - 2
+  for (let i = 1; i <= lastControlIdx; i++) {
+    const control = points[i]
+    const to =
+      i < lastControlIdx
+        ? { x: (control.x + points[i + 1].x) / 2, y: (control.y + points[i + 1].y) / 2 }
+        : end
     quadratic(from, control, to)
     from = to
-  })
+  }
   return path
 }
 
@@ -41,7 +52,10 @@ export function orthoPath(points: Point[], cornerRadius = 10): CurvePath {
   }
   if (clean.length < 2) {
     const p = clean[0] ?? { x: 0, y: 0 }
-    return [['M', p.x, p.y], ['L', p.x, p.y]]
+    return [
+      ['M', p.x, p.y],
+      ['L', p.x, p.y],
+    ]
   }
   const path: CurvePath = [['M', clean[0].x, clean[0].y]]
   if (clean.length === 2) {
@@ -49,8 +63,11 @@ export function orthoPath(points: Point[], cornerRadius = 10): CurvePath {
     return path
   }
   for (let i = 1; i < clean.length - 1; i++) {
-    const prev = clean[i - 1], curr = clean[i], next = clean[i + 1]
-    const d1 = distance(prev, curr), d2 = distance(curr, next)
+    const prev = clean[i - 1]
+    const curr = clean[i]
+    const next = clean[i + 1]
+    const d1 = distance(prev, curr)
+    const d2 = distance(curr, next)
     const r = Math.min(cornerRadius, d1 / 2, d2 / 2)
     if (r < 0.8) {
       path.push(['L', curr.x, curr.y])
@@ -76,6 +93,9 @@ export function orthoPath(points: Point[], cornerRadius = 10): CurvePath {
 
 export function sampleCommands(commands: CurvePath): Point[] {
   const start = { x: commands[0][1], y: commands[0][2] }
+  if (commands.length === 2 && commands[1][0] === 'L') {
+    return [start, { x: commands[1][1], y: commands[1][2] }]
+  }
   const sampled = [start]
   let from = start
   for (let i = 1; i < commands.length; i++) {
@@ -90,23 +110,39 @@ export function sampleCommands(commands: CurvePath): Point[] {
       }
       from = to
     } else if (c[0] === 'C') {
-      const control1 = { x: c[1], y: c[2] }, control2 = { x: c[3], y: c[4] }, to = { x: c[5], y: c[6] }
-      const polygonLength = distance(from, control1) + distance(control1, control2) + distance(control2, to)
+      const c1x = c[1]
+      const c1y = c[2]
+      const c2x = c[3]
+      const c2y = c[4]
+      const tx = c[5]
+      const ty = c[6]
+      const polygonLength =
+        Math.sqrt((c1x - from.x) ** 2 + (c1y - from.y) ** 2) +
+        Math.sqrt((c2x - c1x) ** 2 + (c2y - c1y) ** 2) +
+        Math.sqrt((tx - c2x) ** 2 + (ty - c2y) ** 2)
       const steps = Math.max(8, Math.min(160, Math.ceil(polygonLength / 8)))
       for (let j = 1; j <= steps; j++) {
-        const t = j / steps, u = 1 - t
+        const t = j / steps
+        const u = 1 - t
+        const u2 = u * u
+        const t2 = t * t
+        const u3 = u2 * u
+        const t3 = t2 * t
+        const k1 = 3 * u2 * t
+        const k2 = 3 * u * t2
         sampled.push({
-          x: u ** 3 * from.x + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t ** 3 * c[5],
-          y: u ** 3 * from.y + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t ** 3 * c[6],
+          x: u3 * from.x + k1 * c1x + k2 * c2x + t3 * tx,
+          y: u3 * from.y + k1 * c1y + k2 * c2y + t3 * ty,
         })
       }
-      from = to
+      from = { x: tx, y: ty }
     }
   }
   return sampled
 }
 
 export function sampleCurve(points: Point[]): Point[] {
+  if (points.length === 2) return [points[0], points[1]]
   return sampleCommands(curvePath(points))
 }
 

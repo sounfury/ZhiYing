@@ -1,5 +1,5 @@
 /** 势力块内人物位置的纯计算细化：同组同环换座、拓扑松弛及节点 / 名字避碰；不负责区块装箱、路由或连线标签。 */
-import type { GraphEdge } from './api'
+import type { GraphEdge } from './api/graph'
 import type { Point } from './graphLayout'
 
 export type PlacementNode = {
@@ -23,8 +23,9 @@ export type RefinePlacementInput = {
 
 type Box = { left: number; top: number; right: number; bottom: number }
 type Item = PlacementNode & { seed: Point; point: Point; group: string; fixed: boolean }
-type Link = { a: Item; b: Item }
+type Link = { a: Item; b: Item; ai: number; bi: number }
 const GAP = 8
+const HALF_GAP = GAP / 2
 const RELAX_STEPS = 80
 const SWAP_BUDGET = 256
 // 总几何工作量也限额，避免大图 / 稠密图在主线程跑满所有迭代。
@@ -34,83 +35,149 @@ const compareId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 function footprints(n: PlacementNode, p: Point): Box[] {
   const r = n.radius + 2
-  const boxes = [{ left: p.x - r, top: p.y - r, right: p.x + r, bottom: p.y + r }]
+  const boxes: Box[] = [{ left: p.x - r, top: p.y - r, right: p.x + r, bottom: p.y + r }]
   if (n.nameWidth > 0 && n.nameHeight > 0) {
     const top = p.y + n.radius + (n.nameGap ?? 3)
-    boxes.push({ left: p.x - n.nameWidth / 2 - 3, top, right: p.x + n.nameWidth / 2 + 3, bottom: top + n.nameHeight + 3 })
+    const halfW = n.nameWidth / 2 + 3
+    boxes.push({ left: p.x - halfW, top, right: p.x + halfW, bottom: top + n.nameHeight + 3 })
   }
   return boxes
 }
 
+function overlapMin(a: Box, b: Box): number {
+  const x = (a.right < b.right ? a.right : b.right) - (a.left > b.left ? a.left : b.left) + GAP
+  if (x <= 0) return 0
+  const y = (a.bottom < b.bottom ? a.bottom : b.bottom) - (a.top > b.top ? a.top : b.top) + GAP
+  if (y <= 0) return 0
+  return x < y ? x : y
+}
+
 function overlap(a: Box, b: Box): Point | null {
-  const x = Math.min(a.right, b.right) - Math.max(a.left, b.left) + GAP
-  const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) + GAP
-  return x > 0 && y > 0 ? { x, y } : null
+  const x = (a.right < b.right ? a.right : b.right) - (a.left > b.left ? a.left : b.left) + GAP
+  if (x <= 0) return null
+  const y = (a.bottom < b.bottom ? a.bottom : b.bottom) - (a.top > b.top ? a.top : b.top) + GAP
+  return y > 0 ? { x, y } : null
 }
 
 function constrain(item: Item, p: Point): Point {
-  return item.fixed ? { ...item.seed } : p
-}
-
-function cross(a: Point, b: Point, c: Point): number {
-  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+  return item.fixed ? { x: item.seed.x, y: item.seed.y } : p
 }
 
 function crosses(a: Link, b: Link): boolean {
   if (a.a === b.a || a.a === b.b || a.b === b.a || a.b === b.b) return false
-  return cross(a.a.point, a.b.point, b.a.point) * cross(a.a.point, a.b.point, b.b.point) < -1e-6 &&
-    cross(b.a.point, b.b.point, a.a.point) * cross(b.a.point, b.b.point, a.b.point) < -1e-6
+  const p1 = a.a.point
+  const p2 = a.b.point
+  const p3 = b.a.point
+  const p4 = b.b.point
+  if (
+    (p1.x > p2.x ? p1.x : p2.x) < (p3.x < p4.x ? p3.x : p4.x) ||
+    (p3.x > p4.x ? p3.x : p4.x) < (p1.x < p2.x ? p1.x : p2.x) ||
+    (p1.y > p2.y ? p1.y : p2.y) < (p3.y < p4.y ? p3.y : p4.y) ||
+    (p3.y > p4.y ? p3.y : p4.y) < (p1.y < p2.y ? p1.y : p2.y)
+  ) {
+    return false
+  }
+  const abx = p2.x - p1.x
+  const aby = p2.y - p1.y
+  const c1 = abx * (p3.y - p1.y) - aby * (p3.x - p1.x)
+  const c2 = abx * (p4.y - p1.y) - aby * (p4.x - p1.x)
+  if (c1 * c2 >= -1e-6) return false
+  const cdx = p4.x - p3.x
+  const cdy = p4.y - p3.y
+  const c3 = cdx * (p1.y - p3.y) - cdy * (p1.x - p3.x)
+  const c4 = cdx * (p2.y - p3.y) - cdy * (p2.x - p3.x)
+  return c3 * c4 < -1e-6
 }
 
 /** 线段与扩展矩形的内部相交，包含共线遮挡，但不把共用端点当成遮挡。 */
 function through(a: Point, b: Point, box: Box): boolean {
+  const ax = a.x
+  const ay = a.y
+  const bx = b.x
+  const by = b.y
+  const left = box.left - HALF_GAP
+  const right = box.right + HALF_GAP
+  const top = box.top - HALF_GAP
+  const bottom = box.bottom + HALF_GAP
+  if ((ax <= left && bx <= left) || (ax >= right && bx >= right) || (ay <= top && by <= top) || (ay >= bottom && by >= bottom)) {
+    return false
+  }
   let lo = 0
   let hi = 1
-  const dx = b.x - a.x
-  const dy = b.y - a.y
-  const left = box.left - GAP / 2
-  const right = box.right + GAP / 2
-  const top = box.top - GAP / 2
-  const bottom = box.bottom + GAP / 2
-  if (Math.abs(dx) < 1e-9) {
-    if (a.x <= left || a.x >= right) return false
-  } else {
-    const t1 = (left - a.x) / dx
-    const t2 = (right - a.x) / dx
-    lo = Math.max(lo, Math.min(t1, t2))
-    hi = Math.min(hi, Math.max(t1, t2))
+  const dx = bx - ax
+  const dy = by - ay
+  if (dx > 1e-9) {
+    const t1 = (left - ax) / dx
+    const t2 = (right - ax) / dx
+    if (t1 > lo) lo = t1
+    if (t2 < hi) hi = t2
+    if (lo >= hi) return false
+  } else if (dx < -1e-9) {
+    const t1 = (left - ax) / dx
+    const t2 = (right - ax) / dx
+    if (t2 > lo) lo = t2
+    if (t1 < hi) hi = t1
+    if (lo >= hi) return false
+  } else if (ax <= left || ax >= right) {
+    return false
   }
-  if (Math.abs(dy) < 1e-9) {
-    if (a.y <= top || a.y >= bottom) return false
-  } else {
-    const t1 = (top - a.y) / dy
-    const t2 = (bottom - a.y) / dy
-    lo = Math.max(lo, Math.min(t1, t2))
-    hi = Math.min(hi, Math.max(t1, t2))
+  if (dy > 1e-9) {
+    const t1 = (top - ay) / dy
+    const t2 = (bottom - ay) / dy
+    if (t1 > lo) lo = t1
+    if (t2 < hi) hi = t2
+  } else if (dy < -1e-9) {
+    const t1 = (top - ay) / dy
+    const t2 = (bottom - ay) / dy
+    if (t2 > lo) lo = t2
+    if (t1 < hi) hi = t1
+  } else if (ay <= top || ay >= bottom) {
+    return false
   }
   return lo < hi && hi > 0 && lo < 1
 }
 
 function cost(items: Item[], links: Link[]): number {
-  const boxes = items.map((n) => footprints(n, n.point))
+  const n = items.length
+  const boxes: Box[][] = new Array(n)
   let value = 0
-  for (let i = 0; i < items.length; i++) {
-    const n = items[i]
-    value += 0.015 * ((n.point.x - n.seed.x) ** 2 + (n.point.y - n.seed.y) ** 2)
-    for (let j = i + 1; j < items.length; j++) {
-      for (const a of boxes[i]) for (const b of boxes[j]) {
-        const d = overlap(a, b)
-        if (d) value += 100000 + 50 * Math.min(d.x, d.y) ** 2
+  for (let i = 0; i < n; i++) {
+    const item = items[i]
+    boxes[i] = footprints(item, item.point)
+    const dx = item.point.x - item.seed.x
+    const dy = item.point.y - item.seed.y
+    value += 0.015 * (dx * dx + dy * dy)
+  }
+  for (let i = 0; i < n; i++) {
+    const bi = boxes[i]
+    for (let j = i + 1; j < n; j++) {
+      const bj = boxes[j]
+      for (let ai = 0; ai < bi.length; ai++) {
+        for (let bji = 0; bji < bj.length; bji++) {
+          const m = overlapMin(bi[ai], bj[bji])
+          if (m > 0) value += 100000 + 50 * m * m
+        }
       }
     }
   }
-  for (let i = 0; i < links.length; i++) {
+  const m = links.length
+  for (let i = 0; i < m; i++) {
     const e = links[i]
-    value += 0.02 * ((e.a.point.x - e.b.point.x) ** 2 + (e.a.point.y - e.b.point.y) ** 2)
-    for (let j = i + 1; j < links.length; j++) if (crosses(e, links[j])) value += 20000
-    for (let j = 0; j < items.length; j++) {
+    const dx = e.a.point.x - e.b.point.x
+    const dy = e.a.point.y - e.b.point.y
+    value += 0.02 * (dx * dx + dy * dy)
+    for (let j = i + 1; j < m; j++) {
+      if (crosses(e, links[j])) value += 20000
+    }
+    for (let j = 0; j < n; j++) {
       if (items[j] === e.a || items[j] === e.b) continue
-      if (boxes[j].some((b) => through(e.a.point, e.b.point, b))) value += 12000
+      const bj = boxes[j]
+      for (let k = 0; k < bj.length; k++) {
+        if (through(e.a.point, e.b.point, bj[k])) {
+          value += 12000
+          break
+        }
+      }
     }
   }
   return value
@@ -120,8 +187,12 @@ function cost(items: Item[], links: Link[]): number {
 function reorder(items: Item[], links: Link[]) {
   const groups = new Map<string, Item[]>()
   for (const n of items) {
-    if (!groups.has(n.group)) groups.set(n.group, [])
-    groups.get(n.group)!.push(n)
+    let list = groups.get(n.group)
+    if (!list) {
+      list = []
+      groups.set(n.group, list)
+    }
+    list.push(n)
   }
   for (const members of groups.values()) {
     if (members.length < 3) continue
@@ -130,7 +201,11 @@ function reorder(items: Item[], links: Link[]) {
       x: members.reduce((s, n) => s + n.seed.x, 0) / members.length,
       y: members.reduce((s, n) => s + n.seed.y, 0) / members.length,
     }
-    const radius = (n: Item) => Math.hypot(n.seed.x - origin.x, n.seed.y - origin.y)
+    const radii = members.map((n) => {
+      const dx = n.seed.x - origin.x
+      const dy = n.seed.y - origin.y
+      return Math.sqrt(dx * dx + dy * dy)
+    })
     const localLinks = links.filter((e) => e.a.group === members[0].group)
     const work = members.length ** 2 + localLinks.length ** 2 + members.length * localLinks.length
     const budget = Math.min(SWAP_BUDGET, Math.floor(SWAP_WORK / work))
@@ -140,15 +215,17 @@ function reorder(items: Item[], links: Link[]) {
     for (let pass = 0; pass < 3 && tries < budget; pass++) {
       let changed = false
       for (let i = 0; i < members.length && tries < budget; i++) {
+        const a = members[i]
+        if (a.fixed) continue
+        const ra = radii[i]
         for (let j = i + 1; j < members.length && tries < budget; j++) {
-          const a = members[i]
           const b = members[j]
-          if (a.fixed || b.fixed || Math.abs(radius(a) - radius(b)) > 24) continue
+          if (b.fixed || Math.abs(ra - radii[j]) > 24) continue
           const pa = a.point
           const pb = b.point
           tries++
-          a.point = { ...pb }
-          b.point = { ...pa }
+          a.point = { x: pb.x, y: pb.y }
+          b.point = { x: pa.x, y: pa.y }
           const next = cost(members, localLinks)
           if (next < best - 1e-6) {
             best = next
@@ -165,132 +242,175 @@ function reorder(items: Item[], links: Link[]) {
 }
 
 function separate(items: Item[]) {
-  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+  const n = items.length
+  const cache: Box[][] = new Array(n)
+  for (let i = 0; i < n; i++) cache[i] = footprints(items[i], items[i].point)
+  for (let i = 0; i < n; i++) {
     const a = items[i]
-    const b = items[j]
-    if (a.fixed && b.fixed) continue
-    let aBoxes = footprints(a, a.point)
-    let bBoxes = footprints(b, b.point)
-    for (let ai = 0; ai < aBoxes.length; ai++) {
-      for (let bi = 0; bi < bBoxes.length; bi++) {
-        const ab = aBoxes[ai]
-        const bb = bBoxes[bi]
-        const d = overlap(ab, bb)
-        if (!d) continue
-        const horizontal = d.x < d.y
-        const sign = horizontal ? (ab.left + ab.right <= bb.left + bb.right ? -1 : 1) : (ab.top + ab.bottom <= bb.top + bb.bottom ? -1 : 1)
-        const shift = sign * ((horizontal ? d.x : d.y) + 0.5)
-        const dx = horizontal ? shift : 0
-        const dy = horizontal ? 0 : shift
-        const share = a.fixed ? 0 : b.fixed ? 1 : 0.5
-        a.point = constrain(a, { x: a.point.x + dx * share, y: a.point.y + dy * share })
-        b.point = constrain(b, { x: b.point.x - dx * (1 - share), y: b.point.y - dy * (1 - share) })
-        aBoxes = footprints(a, a.point)
-        bBoxes = footprints(b, b.point)
+    for (let j = i + 1; j < n; j++) {
+      const b = items[j]
+      if (a.fixed && b.fixed) continue
+      let aBoxes = cache[i]
+      let bBoxes = cache[j]
+      for (let ai = 0; ai < aBoxes.length; ai++) {
+        for (let bi = 0; bi < bBoxes.length; bi++) {
+          const ab = aBoxes[ai]
+          const bb = bBoxes[bi]
+          const d = overlap(ab, bb)
+          if (!d) continue
+          const horizontal = d.x < d.y
+          const sign = horizontal
+            ? ab.left + ab.right <= bb.left + bb.right
+              ? -1
+              : 1
+            : ab.top + ab.bottom <= bb.top + bb.bottom
+              ? -1
+              : 1
+          const shift = sign * ((horizontal ? d.x : d.y) + 0.5)
+          const dx = horizontal ? shift : 0
+          const dy = horizontal ? 0 : shift
+          const share = a.fixed ? 0 : b.fixed ? 1 : 0.5
+          a.point = constrain(a, { x: a.point.x + dx * share, y: a.point.y + dy * share })
+          b.point = constrain(b, { x: b.point.x - dx * (1 - share), y: b.point.y - dy * (1 - share) })
+          aBoxes = footprints(a, a.point)
+          bBoxes = footprints(b, b.point)
+          cache[i] = aBoxes
+          cache[j] = bBoxes
+        }
       }
     }
   }
 }
 
 function relax(items: Item[], links: Link[]) {
-  const index = new Map(items.map((n, i) => [n, i]))
+  const n = items.length
   let best = cost(items, links)
-  let saved = items.map((n) => ({ ...n.point }))
-  const work = items.length ** 2 + items.length * links.length + links.length ** 2
+  let saved = items.map((item) => ({ x: item.point.x, y: item.point.y }))
+  const work = n * n + n * links.length + links.length * links.length
   const steps = Math.max(8, Math.min(RELAX_STEPS, Math.floor(RELAX_WORK / work)))
+  const fx = new Float64Array(n)
+  const fy = new Float64Array(n)
+  const boxes: Box[][] = new Array(n)
+
   for (let step = 0; step < steps; step++) {
-    const forces = items.map((n) => ({ x: (n.seed.x - n.point.x) * 0.025, y: (n.seed.y - n.point.y) * 0.025 }))
-    const add = (n: Item, x: number, y: number) => {
-      const f = forces[index.get(n)!]
-      f.x += x
-      f.y += y
+    for (let i = 0; i < n; i++) {
+      const item = items[i]
+      fx[i] = (item.seed.x - item.point.x) * 0.025
+      fy[i] = (item.seed.y - item.point.y) * 0.025
+      boxes[i] = footprints(item, item.point)
     }
-    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-      const a = items[i]
-      const b = items[j]
-      const dx = a.point.x - b.point.x
-      const dy = a.point.y - b.point.y
-      const d = Math.hypot(dx, dy)
-      if (d < 1e-6) continue // 重合点由矩形投影确定性分开。
-      const push = Math.min(2, 2400 / (d * d))
-      add(a, (dx / d) * push, (dy / d) * push)
-      add(b, (-dx / d) * push, (-dy / d) * push)
+    for (let i = 0; i < n; i++) {
+      const pa = items[i].point
+      for (let j = i + 1; j < n; j++) {
+        const pb = items[j].point
+        const dx = pa.x - pb.x
+        const dy = pa.y - pb.y
+        const d2 = dx * dx + dy * dy
+        if (d2 < 1e-12) continue // 重合点由矩形投影确定性分开。
+        const d = Math.sqrt(d2)
+        const push = Math.min(2, 2400 / d2) / d
+        const px = dx * push
+        const py = dy * push
+        fx[i] += px
+        fy[i] += py
+        fx[j] -= px
+        fy[j] -= py
+      }
     }
-    const boxes = new Map(items.map((n) => [n, footprints(n, n.point)]))
-    for (const e of links) {
-      const dx = e.b.point.x - e.a.point.x
-      const dy = e.b.point.y - e.a.point.y
-      const d = Math.hypot(dx, dy)
+    for (let li = 0; li < links.length; li++) {
+      const e = links[li]
+      const pa = e.a.point
+      const pb = e.b.point
+      const dx = pb.x - pa.x
+      const dy = pb.y - pa.y
+      const d = Math.sqrt(dx * dx + dy * dy)
       if (d < 1e-6) continue
-      const pull = (d - Math.max(100, e.a.radius + e.b.radius + 50)) * 0.035
-      add(e.a, (dx / d) * pull, (dy / d) * pull)
-      add(e.b, (-dx / d) * pull, (-dy / d) * pull)
+      const pull = ((d - Math.max(100, e.a.radius + e.b.radius + 50)) * 0.035) / d
+      fx[e.ai] += dx * pull
+      fy[e.ai] += dy * pull
+      fx[e.bi] -= dx * pull
+      fy[e.bi] -= dy * pull
       const nx = -dy / d
       const ny = dx / d
-      for (const n of items) {
-        if (n === e.a || n === e.b) continue
-        for (const box of boxes.get(n)!) {
-          if (!through(e.a.point, e.b.point, box)) continue
+      for (let ni = 0; ni < n; ni++) {
+        if (ni === e.ai || ni === e.bi) continue
+        const nBoxes = boxes[ni]
+        for (let k = 0; k < nBoxes.length; k++) {
+          const box = nBoxes[k]
+          if (!through(pa, pb, box)) continue
           const cx = (box.left + box.right) / 2
           const cy = (box.top + box.bottom) / 2
-          const side = (cx - e.a.point.x) * nx + (cy - e.a.point.y) * ny
-          const half = Math.abs(nx) * (box.right - box.left) / 2 + Math.abs(ny) * (box.bottom - box.top) / 2
+          const side = (cx - pa.x) * nx + (cy - pa.y) * ny
+          const half = (Math.abs(nx) * (box.right - box.left)) / 2 + (Math.abs(ny) * (box.bottom - box.top)) / 2
           // 完全共线也要选定一侧，否则三角形永远不能展开。
-          const sign = Math.abs(side) > 1e-6 ? Math.sign(side) : (compareId(n.id, e.a.id) < 0 ? -1 : 1)
+          const sign = Math.abs(side) > 1e-6 ? Math.sign(side) : compareId(items[ni].id, e.a.id) < 0 ? -1 : 1
           const push = sign * Math.min(10, Math.max(2, (half + GAP - Math.abs(side)) * 0.35))
-          add(n, nx * push, ny * push)
-          add(e.a, -nx * push / 4, -ny * push / 4)
-          add(e.b, -nx * push / 4, -ny * push / 4)
+          fx[ni] += nx * push
+          fy[ni] += ny * push
+          fx[e.ai] -= (nx * push) / 4
+          fy[e.ai] -= (ny * push) / 4
+          fx[e.bi] -= (nx * push) / 4
+          fy[e.bi] -= (ny * push) / 4
         }
       }
     }
-    items.forEach((n, i) => {
-      const f = forces[i]
-      const scale = Math.min(1, 10 / (Math.hypot(f.x, f.y) || 1))
-      n.point = constrain(n, { x: n.point.x + f.x * scale, y: n.point.y + f.y * scale })
-    })
+    for (let i = 0; i < n; i++) {
+      const item = items[i]
+      const mag = Math.sqrt(fx[i] * fx[i] + fy[i] * fy[i]) || 1
+      const scale = mag > 10 ? 10 / mag : 1
+      item.point = constrain(item, { x: item.point.x + fx[i] * scale, y: item.point.y + fy[i] * scale })
+    }
     separate(items)
     if (step % 8 === 7 || step === steps - 1) {
       const next = cost(items, links)
       if (next < best) {
         best = next
-        saved = items.map((n) => ({ ...n.point }))
+        saved = items.map((item) => ({ x: item.point.x, y: item.point.y }))
       }
     }
   }
-  items.forEach((n, i) => { n.point = saved[i] })
+  for (let i = 0; i < n; i++) items[i].point = saved[i]
 }
 
 /** 剩余的接触逐个修复；至少存在一个外侧候选，长名字无需无限迭代。 */
 function clearRemaining(items: Item[]) {
-  const placed: Item[] = []
+  const occupied: Box[] = []
   const order = [...items].sort((a, b) => Number(b.fixed) - Number(a.fixed) || compareId(a.id, b.id))
   for (const n of order) {
-    const occupied = placed.flatMap((p) => footprints(p, p.point))
-    const clear = (p: Point) => footprints(n, p).every((a) => occupied.every((b) => !overlap(a, b)))
+    const clear = (p: Point) => {
+      const own = footprints(n, p)
+      for (let i = 0; i < own.length; i++) {
+        for (let j = 0; j < occupied.length; j++) {
+          if (overlapMin(own[i], occupied[j]) > 0) return false
+        }
+      }
+      return true
+    }
     if (!n.fixed && !clear(n.point)) {
       const original = n.point
       const own = footprints(n, original)
       const candidates: Point[] = []
-      for (const a of own) for (const b of occupied) {
-        candidates.push(
-          { x: original.x + b.left - a.right - GAP - 1, y: original.y },
-          { x: original.x + b.right - a.left + GAP + 1, y: original.y },
-          { x: original.x, y: original.y + b.top - a.bottom - GAP - 1 },
-          { x: original.x, y: original.y + b.bottom - a.top + GAP + 1 },
-        )
+      for (const a of own) {
+        for (const b of occupied) {
+          candidates.push(
+            { x: original.x + b.left - a.right - GAP - 1, y: original.y },
+            { x: original.x + b.right - a.left + GAP + 1, y: original.y },
+            { x: original.x, y: original.y + b.top - a.bottom - GAP - 1 },
+            { x: original.x, y: original.y + b.bottom - a.top + GAP + 1 },
+          )
+        }
       }
       let best = Infinity
       for (const candidate of candidates) {
         const p = constrain(n, candidate)
-        const distance = (p.x - original.x) ** 2 + (p.y - original.y) ** 2
-        if (distance < best && clear(p)) {
-          best = distance
+        const dist2 = (p.x - original.x) ** 2 + (p.y - original.y) ** 2
+        if (dist2 < best && clear(p)) {
+          best = dist2
           n.point = p
         }
       }
     }
-    placed.push(n)
+    for (const box of footprints(n, n.point)) occupied.push(box)
   }
 }
 
@@ -305,14 +425,23 @@ export function refinePlacement(input: RefinePlacementInput): Map<string, Point>
   const items: Item[] = [...input.nodes]
     .sort((a, b) => compareId(a.id, b.id))
     .filter((n) => out.has(n.id))
-    .map((n) => ({ ...n, seed: { ...out.get(n.id)! }, point: { ...out.get(n.id)! }, group: input.groups.get(n.id) ?? n.id, fixed: n.id === input.fixedCenter }))
-  const byId = new Map(items.map((n) => [n.id, n]))
+    .map((n) => ({
+      ...n,
+      seed: { ...out.get(n.id)! },
+      point: { ...out.get(n.id)! },
+      group: input.groups.get(n.id) ?? n.id,
+      fixed: n.id === input.fixedCenter,
+    }))
+  const indexById = new Map(items.map((n, i) => [n.id, i]))
   const pairs = new Map<string, Link>()
   for (const edge of input.edges) {
-    const [aId, bId] = [edge.person_a, edge.person_b].sort(compareId)
-    const a = byId.get(aId)
-    const b = byId.get(bId)
-    if (a && b && a !== b && a.group === b.group) pairs.set(JSON.stringify([aId, bId]), { a, b })
+    const aId = compareId(edge.person_a, edge.person_b) <= 0 ? edge.person_a : edge.person_b
+    const bId = compareId(edge.person_a, edge.person_b) <= 0 ? edge.person_b : edge.person_a
+    const ai = indexById.get(aId)
+    const bi = indexById.get(bId)
+    if (ai !== undefined && bi !== undefined && ai !== bi && items[ai].group === items[bi].group) {
+      pairs.set(JSON.stringify([aId, bId]), { a: items[ai], b: items[bi], ai, bi })
+    }
   }
   const links = [...pairs.entries()].sort(([a], [b]) => compareId(a, b)).map(([, e]) => e)
   if (items.length > 1) {
